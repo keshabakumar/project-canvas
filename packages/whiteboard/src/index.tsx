@@ -8,6 +8,8 @@ import {
   BoxSelect,
   Brush,
   Circle,
+  CircleDashed,
+  ClipboardPaste,
   Copy,
   Diamond,
   Download,
@@ -26,6 +28,7 @@ import {
   Plus,
   RotateCcw,
   RotateCw,
+  Scissors,
   Shapes,
   SlidersHorizontal,
   Square,
@@ -45,10 +48,12 @@ import {
   createElementId,
   defaultLayerLabel,
   duplicateElement,
+  elementsInEllipse,
   elementsInMarquee,
   exportSceneToSvg,
   getElementBounds,
   getHandlePositions,
+  getSelectionBounds,
   hitTestElement,
   hitTestResizeHandle,
   moveElement,
@@ -133,7 +138,8 @@ interface ToolDef {
 const TOOL_GROUPS: ToolDef[][] = [
   [
     { id: "select", label: "Move / Transform", shortLabel: "Move", shortcut: "V", icon: MousePointer2 },
-    { id: "marquee", label: "Marquee Select", shortLabel: "Marquee", shortcut: "M", icon: BoxSelect },
+    { id: "marquee", label: "Rectangle Select", shortLabel: "Box", shortcut: "M", icon: BoxSelect },
+    { id: "circle-select", label: "Circle Select (for Erase / Delete / Move)", shortLabel: "Circle", shortcut: "C", icon: CircleDashed },
     { id: "pan", label: "Hand Pan", shortLabel: "Pan", shortcut: "H", icon: Hand },
   ],
   [
@@ -327,6 +333,14 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     x: number;
     y: number;
   } | null>(null);
+  const [canvasMenu, setCanvasMenu] = useState<{
+    x: number;
+    y: number;
+    worldPt: CanvasPoint;
+    hitId: string | null;
+  } | null>(null);
+  const clipboardRef = useRef<CanvasElement[]>([]);
+  const marqueeModeRef = useRef<"rect" | "ellipse">("rect");
   const suppressNextSyncRef = useRef(false);
   const onSyncedChangeRef = useRef(onSyncedToolStateChange);
   onSyncedChangeRef.current = onSyncedToolStateChange;
@@ -565,16 +579,27 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
       }
     }
 
-    // Active marquee box selection
+    // Active rectangle / circle marquee selection
     if (marqueeRef.current) {
       const m = marqueeRef.current;
       ctx.save();
-      ctx.fillStyle = "rgba(59, 130, 246, 0.12)";
+      ctx.fillStyle = "rgba(59, 130, 246, 0.14)";
       ctx.strokeStyle = "#3b82f6";
-      ctx.lineWidth = 1 / zoom;
-      ctx.setLineDash([4 / zoom, 3 / zoom]);
-      ctx.fillRect(m.x, m.y, m.width, m.height);
-      ctx.strokeRect(m.x, m.y, m.width, m.height);
+      ctx.lineWidth = 1.25 / zoom;
+      ctx.setLineDash([5 / zoom, 3 / zoom]);
+      if (marqueeModeRef.current === "ellipse") {
+        const rx = Math.abs(m.width) / 2;
+        const ry = Math.abs(m.height) / 2;
+        const cx = Math.min(m.x, m.x + m.width) + rx;
+        const cy = Math.min(m.y, m.y + m.height) + ry;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, Math.max(0.5, rx), Math.max(0.5, ry), 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        ctx.fillRect(m.x, m.y, m.width, m.height);
+        ctx.strokeRect(m.x, m.y, m.width, m.height);
+      }
       ctx.restore();
     }
 
@@ -711,6 +736,95 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     setStoredObjects(next);
   };
 
+  const copySelection = useCallback(() => {
+    if (selectedIds.length === 0) return;
+    const set = new Set(selectedIds);
+    clipboardRef.current = elements.filter((el) => set.has(el.id));
+    setObjectNotice(`Copied ${clipboardRef.current.length} ${clipboardRef.current.length === 1 ? "object" : "objects"}`);
+    window.setTimeout(() => setObjectNotice(null), 1600);
+  }, [elements, selectedIds]);
+
+  const deleteSelection = useCallback(() => {
+    if (selectedIds.length === 0) return;
+    const set = new Set(selectedIds);
+    commitElements((prev) => prev.filter((el) => !(set.has(el.id) && !el.locked)));
+    setSelectedIds([]);
+  }, [commitElements, selectedIds]);
+
+  const cutSelection = useCallback(() => {
+    if (selectedIds.length === 0) return;
+    const set = new Set(selectedIds);
+    clipboardRef.current = elements.filter((el) => set.has(el.id));
+    commitElements((prev) => prev.filter((el) => !(set.has(el.id) && !el.locked)));
+    setSelectedIds([]);
+    setObjectNotice(`Cut ${clipboardRef.current.length} ${clipboardRef.current.length === 1 ? "object" : "objects"}`);
+    window.setTimeout(() => setObjectNotice(null), 1600);
+  }, [commitElements, elements, selectedIds]);
+
+  const pasteClipboard = useCallback(
+    (targetPt?: CanvasPoint) => {
+      if (clipboardRef.current.length === 0) return;
+      const source = clipboardRef.current;
+      let dx = 24;
+      let dy = 24;
+      if (targetPt) {
+        const bounds = getSelectionBounds(source, source.map((s) => s.id));
+        if (bounds) {
+          dx = targetPt.x - (bounds.x + bounds.width / 2);
+          dy = targetPt.y - (bounds.y + bounds.height / 2);
+        }
+      }
+      const clones = source.map((el) => {
+        const moved = moveElement(el, dx, dy);
+        return {
+          ...moved,
+          id: createElementId(),
+          locked: false,
+          name: el.name ? `${el.name} copy` : undefined,
+        };
+      });
+      commitElements((prev) => [...prev, ...clones]);
+      setSelectedIds(clones.map((c) => c.id));
+      setTool("select");
+    },
+    [commitElements],
+  );
+
+  const nudgeSelection = useCallback(
+    (dx: number, dy: number) => {
+      if (selectedIds.length === 0) return;
+      const set = new Set(selectedIds);
+      commitElements((prev) =>
+        prev.map((el) => (set.has(el.id) && !el.locked ? moveElement(el, dx, dy) : el)),
+      );
+    },
+    [commitElements, selectedIds],
+  );
+
+  const selectAllElements = useCallback(() => {
+    const ids = elements.filter((el) => el.visible !== false && !el.locked).map((el) => el.id);
+    setSelectedIds(ids);
+    if (ids.length > 0) setTool("select");
+  }, [elements]);
+
+  const bringSelectionToFront = useCallback(() => {
+    if (selectedIds.length === 0) return;
+    const set = new Set(selectedIds);
+    commitElements((prev) => [
+      ...prev.filter((el) => !set.has(el.id)),
+      ...prev.filter((el) => set.has(el.id)),
+    ]);
+  }, [commitElements, selectedIds]);
+
+  const sendSelectionToBack = useCallback(() => {
+    if (selectedIds.length === 0) return;
+    const set = new Set(selectedIds);
+    commitElements((prev) => [
+      ...prev.filter((el) => set.has(el.id)),
+      ...prev.filter((el) => !set.has(el.id)),
+    ]);
+  }, [commitElements, selectedIds]);
+
   const selectTool = (next: CanvasTool) => {
     if (next === "image") {
       openImagePicker();
@@ -738,11 +852,38 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
         setSelectedIds(clones.map((c) => c.id));
         return;
       }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c" && selectedIds.length > 0) {
+        e.preventDefault();
+        copySelection();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "x" && selectedIds.length > 0) {
+        e.preventDefault();
+        cutSelection();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v") {
+        e.preventDefault();
+        pasteClipboard();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
+        e.preventDefault();
+        selectAllElements();
+        return;
+      }
       if ((e.key === "Delete" || e.key === "Backspace") && selectedIds.length > 0) {
         e.preventDefault();
-        const set = new Set(selectedIds);
-        commitElements((prev) => prev.filter((el) => !(set.has(el.id) && !el.locked)));
-        setSelectedIds([]);
+        deleteSelection();
+        return;
+      }
+      if (selectedIds.length > 0 && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
+        e.preventDefault();
+        const step = e.shiftKey ? 16 : 4;
+        if (e.key === "ArrowUp") nudgeSelection(0, -step);
+        if (e.key === "ArrowDown") nudgeSelection(0, step);
+        if (e.key === "ArrowLeft") nudgeSelection(-step, 0);
+        if (e.key === "ArrowRight") nudgeSelection(step, 0);
         return;
       }
 
@@ -770,13 +911,16 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
         else setStrokeWidth((w) => Math.min(32, Number((w + 1).toFixed(1))));
         return;
       }
-      if (key === "escape" && toolMenu) {
-        setToolMenu(null);
+      if (key === "escape") {
+        if (canvasMenu) setCanvasMenu(null);
+        if (toolMenu) setToolMenu(null);
+        else if (objectsOpen) setObjectsOpen(false);
         return;
       }
       const map: Record<string, CanvasTool> = {
         v: "select",
         m: "marquee",
+        c: "circle-select",
         h: "pan",
         z: "zoom",
         i: "eyedropper",
@@ -797,7 +941,25 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [commitElements, elements, handleRedo, handleUndo, resetColors, selectedIds, swapColors]);
+  }, [
+    canvasMenu,
+    commitElements,
+    copySelection,
+    cutSelection,
+    deleteSelection,
+    elements,
+    handleRedo,
+    handleUndo,
+    nudgeSelection,
+    objectsOpen,
+    pasteClipboard,
+    resetColors,
+    selectAllElements,
+    selectedIds,
+    swapColors,
+    tool,
+    toolMenu,
+  ]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (editingText) return;
@@ -829,7 +991,8 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
       return;
     }
 
-    if (tool === "marquee") {
+    if (tool === "marquee" || tool === "circle-select") {
+      marqueeModeRef.current = tool === "circle-select" ? "ellipse" : "rect";
       marqueeRef.current = { x: pt.x, y: pt.y, width: 0, height: 0 };
       redraw();
       return;
@@ -868,7 +1031,11 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
           return;
         }
       }
+      // Dragging on empty canvas in Move mode starts a multi-select marquee box
       setSelectedIds([]);
+      marqueeModeRef.current = "rect";
+      marqueeRef.current = { x: pt.x, y: pt.y, width: 0, height: 0 };
+      redraw();
       return;
     }
 
@@ -1026,10 +1193,18 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     }
 
     if (marqueeRef.current) {
-      const ids = elementsInMarquee(elements, marqueeRef.current);
+      const m = marqueeRef.current;
+      const isTinyClick = Math.abs(m.width) < 4 && Math.abs(m.height) < 4;
+      const ids = isTinyClick
+        ? []
+        : marqueeModeRef.current === "ellipse"
+          ? elementsInEllipse(elements, m)
+          : elementsInMarquee(elements, m);
       marqueeRef.current = null;
       setSelectedIds(ids);
-      setTool("select");
+      if (ids.length > 0 && tool !== "select") {
+        setTool("select");
+      }
       redraw();
       return;
     }
@@ -1139,16 +1314,44 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     setToolMenu({ tool: targetTool, x: clampedX, y: clampedY });
   };
 
-  // Close tool context menu on outside click or Escape
+  const openCanvasContextMenu = (clientX: number, clientY: number) => {
+    const pt = toWorld(clientX, clientY);
+    let hitId: string | null = null;
+    for (let i = elements.length - 1; i >= 0; i -= 1) {
+      const el = elements[i]!;
+      if (hitTestElement(el, pt)) {
+        hitId = el.id;
+        break;
+      }
+    }
+    if (hitId) {
+      if (!selectedIds.includes(hitId)) {
+        setSelectedIds([hitId]);
+      }
+    }
+    setToolMenu(null);
+    const menuWidth = 224;
+    const menuHeight = hitId || selectedIds.length > 0 ? 390 : 280;
+    const clampedX = Math.max(8, Math.min(clientX + 4, window.innerWidth - menuWidth - 12));
+    const clampedY = Math.max(8, Math.min(clientY, window.innerHeight - menuHeight - 12));
+    setCanvasMenu({ x: clampedX, y: clampedY, worldPt: pt, hitId });
+  };
+
+  // Close tool context menu or canvas context menu on outside click or Escape
   useEffect(() => {
-    if (!toolMenu) return;
+    if (!toolMenu && !canvasMenu) return;
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as HTMLElement | null;
       if (target?.closest('[data-tool-context-menu="true"]')) return;
+      if (target?.closest('[data-canvas-context-menu="true"]')) return;
       setToolMenu(null);
+      setCanvasMenu(null);
     };
     const onEsc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setToolMenu(null);
+      if (e.key === "Escape") {
+        setToolMenu(null);
+        setCanvasMenu(null);
+      }
     };
     window.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("keydown", onEsc);
@@ -1156,7 +1359,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
       window.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("keydown", onEsc);
     };
-  }, [toolMenu]);
+  }, [toolMenu, canvasMenu]);
 
   const cursorStyle =
     hoverCursor ??
@@ -1400,7 +1603,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
               <React.Fragment key={gIdx}>
                 {gIdx > 0 ? (
                   <div
-                    className="my-0.5 h-px w-5 shrink-0"
+                    className="my-[3px] h-px w-5 shrink-0"
                     style={{ backgroundColor: "var(--border-subtle)" }}
                   />
                 ) : null}
@@ -1418,7 +1621,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                         e.preventDefault();
                         openToolContextMenu(item.id, e.clientX, e.clientY);
                       }}
-                      className="flex h-[20px] w-[26px] shrink-0 items-center justify-center rounded transition-colors"
+                      className="flex h-[19px] w-[26px] shrink-0 items-center justify-center rounded transition-colors"
                       style={{
                         backgroundColor: active ? "var(--accent-soft)" : "transparent",
                         color: active ? "var(--accent-text)" : "var(--text-secondary)",
@@ -1445,7 +1648,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
               title="Zoom in (+)"
               aria-label="Zoom in"
               onClick={() => setZoom((z) => Math.min(4, Number((z * 1.2).toFixed(2))))}
-              className="flex h-[20px] w-[26px] shrink-0 items-center justify-center rounded transition-colors"
+              className="flex h-[19px] w-[26px] shrink-0 items-center justify-center rounded transition-colors"
               style={{ color: "var(--text-secondary)" }}
             >
               <ZoomIn size={13} strokeWidth={1.6} />
@@ -1455,7 +1658,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
               title="Zoom out (-)"
               aria-label="Zoom out"
               onClick={() => setZoom((z) => Math.max(0.25, Number((z / 1.2).toFixed(2))))}
-              className="flex h-[20px] w-[26px] shrink-0 items-center justify-center rounded transition-colors"
+              className="flex h-[19px] w-[26px] shrink-0 items-center justify-center rounded transition-colors"
               style={{ color: "var(--text-secondary)" }}
             >
               <ZoomOut size={13} strokeWidth={1.6} />
@@ -1463,7 +1666,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
 
             {/* Objects PNG Library & Quick Upload */}
             <div
-              className="my-0.5 h-px w-5 shrink-0"
+              className="my-[3px] h-px w-5 shrink-0"
               style={{ backgroundColor: "var(--border-subtle)" }}
             />
             <button
@@ -1472,7 +1675,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
               aria-label="Objects library"
               aria-pressed={objectsOpen}
               onClick={() => setObjectsOpen((o) => !o)}
-              className="flex h-[20px] w-[26px] shrink-0 items-center justify-center rounded transition-colors"
+              className="flex h-[19px] w-[26px] shrink-0 items-center justify-center rounded transition-colors"
               style={{
                 backgroundColor: objectsOpen ? "var(--accent-soft)" : "transparent",
                 color: objectsOpen ? "var(--accent-text)" : "var(--text-secondary)",
@@ -1486,7 +1689,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
               title="Upload PNG / image to Objects (G)"
               aria-label="Upload object image"
               onClick={openImagePicker}
-              className="flex h-[20px] w-[26px] shrink-0 items-center justify-center rounded transition-colors"
+              className="flex h-[19px] w-[26px] shrink-0 items-center justify-center rounded transition-colors"
               style={{ color: "var(--text-secondary)" }}
             >
               <ImagePlus size={13} strokeWidth={1.6} />
@@ -1559,7 +1762,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
             onDoubleClick={handleDoubleClick}
             onContextMenu={(e) => {
               e.preventDefault();
-              openToolContextMenu(tool, e.clientX, e.clientY);
+              openCanvasContextMenu(e.clientX, e.clientY);
             }}
             onWheel={handleWheel}
             style={{
@@ -1724,6 +1927,77 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                   </div>
                 </div>
               </div>
+            </div>
+          ) : null}
+
+          {selectedIds.length > 0 ? (
+            <div
+              role="toolbar"
+              aria-label="Selection actions"
+              className="absolute bottom-3 left-1/2 flex h-7 -translate-x-1/2 items-center gap-1 rounded-full border px-2 text-[11px] shadow-lg"
+              style={{
+                backgroundColor: "var(--bg-sidebar)",
+                borderColor: "var(--border-strong)",
+                color: "var(--text-primary)",
+              }}
+            >
+              <span className="px-1 font-medium tabular-nums" style={{ color: "var(--accent-text)" }}>
+                {selectedIds.length} selected
+              </span>
+              <span className="h-3.5 w-px" style={{ backgroundColor: "var(--border-subtle)" }} />
+              <button
+                type="button"
+                title="Copy (Ctrl+C)"
+                onClick={copySelection}
+                className="flex h-5 items-center gap-1 rounded px-1.5 hover:opacity-85"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                <Copy size={11} strokeWidth={1.6} />
+                <span>Copy</span>
+              </button>
+              <button
+                type="button"
+                title="Cut (Ctrl+X)"
+                onClick={cutSelection}
+                className="flex h-5 items-center gap-1 rounded px-1.5 hover:opacity-85"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                <Scissors size={11} strokeWidth={1.6} />
+                <span>Cut</span>
+              </button>
+              <button
+                type="button"
+                title="Move tool (V)"
+                onClick={() => setTool("select")}
+                className="flex h-5 items-center gap-1 rounded px-1.5 hover:opacity-85"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                <MousePointer2 size={11} strokeWidth={1.6} />
+                <span>Move</span>
+              </button>
+              <button
+                type="button"
+                title="Delete / Erase selected (Del)"
+                onClick={deleteSelection}
+                className="flex h-5 items-center gap-1 rounded px-1.5 font-medium hover:opacity-85"
+                style={{
+                  backgroundColor: "rgba(239, 68, 68, 0.16)",
+                  color: "var(--status-danger)",
+                }}
+              >
+                <Trash2 size={11} strokeWidth={1.6} />
+                <span>Delete</span>
+              </button>
+              <button
+                type="button"
+                title="Clear selection"
+                aria-label="Clear selection"
+                onClick={() => setSelectedIds([])}
+                className="flex h-5 w-5 items-center justify-center rounded"
+                style={{ color: "var(--text-muted)" }}
+              >
+                <X size={11} strokeWidth={1.6} />
+              </button>
             </div>
           ) : null}
 
@@ -2192,6 +2466,402 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
           ) : null}
         </div>
       </div>
+
+      {/* Right-Click Context Menu for Everything on Canvas (Objects, Multi-Selection & Empty Canvas) */}
+      {canvasMenu ? (
+        <div
+          data-canvas-context-menu="true"
+          role="menu"
+          aria-label="Canvas actions"
+          style={{
+            position: "fixed",
+            left: canvasMenu.x,
+            top: canvasMenu.y,
+            width: 224,
+            zIndex: 60,
+            backgroundColor: "var(--bg-sidebar)",
+            borderColor: "var(--border-strong)",
+          }}
+          className="flex flex-col rounded-xl border py-1.5 text-[12px] shadow-xl"
+        >
+          {selectedIds.length > 0 || canvasMenu.hitId ? (
+            <>
+              <div
+                className="mb-1 flex items-center justify-between border-b px-3 pb-1.5 text-[11px] font-medium"
+                style={{ borderColor: "var(--border-subtle)", color: "var(--text-muted)" }}
+              >
+                <span>
+                  {selectedIds.length > 1
+                    ? `${selectedIds.length} objects selected`
+                    : selectedElement?.name || "Selected object"}
+                </span>
+              </div>
+
+              {/* Quick Move / Nudge row */}
+              <div className="flex items-center justify-between gap-1 px-2.5 py-1">
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setTool("select");
+                    setCanvasMenu(null);
+                  }}
+                  className="flex h-6 items-center gap-1 rounded px-1.5 text-[11px]"
+                  style={{ color: "var(--text-primary)", backgroundColor: "var(--bg-surface)" }}
+                >
+                  <MousePointer2 size={11} strokeWidth={1.6} />
+                  <span>Move</span>
+                </button>
+                <div className="flex items-center gap-0.5">
+                  {([
+                    { label: "←", title: "Nudge left", dx: -10, dy: 0 },
+                    { label: "↑", title: "Nudge up", dx: 0, dy: -10 },
+                    { label: "↓", title: "Nudge down", dx: 0, dy: 10 },
+                    { label: "→", title: "Nudge right", dx: 10, dy: 0 },
+                  ] as const).map((dir) => (
+                    <button
+                      key={dir.label}
+                      type="button"
+                      title={dir.title}
+                      onClick={() => nudgeSelection(dir.dx, dir.dy)}
+                      className="flex h-6 w-6 items-center justify-center rounded border text-[11px]"
+                      style={{
+                        borderColor: "var(--border-subtle)",
+                        backgroundColor: "var(--bg-surface)",
+                        color: "var(--text-secondary)",
+                      }}
+                    >
+                      {dir.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  copySelection();
+                  setCanvasMenu(null);
+                }}
+                className="flex h-7 items-center justify-between px-3 text-left"
+                style={{ color: "var(--text-primary)" }}
+              >
+                <span className="flex items-center gap-2">
+                  <Copy size={12} strokeWidth={1.5} />
+                  Copy
+                </span>
+                <span className="font-mono text-[10px]" style={{ color: "var(--text-muted)" }}>
+                  Ctrl+C
+                </span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  cutSelection();
+                  setCanvasMenu(null);
+                }}
+                className="flex h-7 items-center justify-between px-3 text-left"
+                style={{ color: "var(--text-primary)" }}
+              >
+                <span className="flex items-center gap-2">
+                  <Scissors size={12} strokeWidth={1.5} />
+                  Cut
+                </span>
+                <span className="font-mono text-[10px]" style={{ color: "var(--text-muted)" }}>
+                  Ctrl+X
+                </span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                disabled={clipboardRef.current.length === 0}
+                onClick={() => {
+                  pasteClipboard(canvasMenu.worldPt);
+                  setCanvasMenu(null);
+                }}
+                className="flex h-7 items-center justify-between px-3 text-left disabled:opacity-40"
+                style={{ color: "var(--text-primary)" }}
+              >
+                <span className="flex items-center gap-2">
+                  <ClipboardPaste size={12} strokeWidth={1.5} />
+                  Paste here
+                </span>
+                <span className="font-mono text-[10px]" style={{ color: "var(--text-muted)" }}>
+                  Ctrl+V
+                </span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const set = new Set(selectedIds);
+                  const clones = elements.filter((el) => set.has(el.id)).map((el) => duplicateElement(el));
+                  commitElements((prev) => [...prev, ...clones]);
+                  setSelectedIds(clones.map((c) => c.id));
+                  setCanvasMenu(null);
+                }}
+                className="flex h-7 items-center justify-between px-3 text-left"
+                style={{ color: "var(--text-primary)" }}
+              >
+                <span className="flex items-center gap-2">
+                  <Plus size={12} strokeWidth={1.5} />
+                  Duplicate
+                </span>
+                <span className="font-mono text-[10px]" style={{ color: "var(--text-muted)" }}>
+                  Ctrl+D
+                </span>
+              </button>
+
+              <div className="my-1 h-px" style={{ backgroundColor: "var(--border-subtle)" }} />
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  bringSelectionToFront();
+                  setCanvasMenu(null);
+                }}
+                className="flex h-7 items-center gap-2 px-3 text-left"
+                style={{ color: "var(--text-primary)" }}
+              >
+                <ArrowUpToLine size={12} strokeWidth={1.5} />
+                Bring to front
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  sendSelectionToBack();
+                  setCanvasMenu(null);
+                }}
+                className="flex h-7 items-center gap-2 px-3 text-left"
+                style={{ color: "var(--text-primary)" }}
+              >
+                <ArrowDownToLine size={12} strokeWidth={1.5} />
+                Send to back
+              </button>
+              {selectedElement ? (
+                <>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      updateElementById(selectedElement.id, { locked: !selectedElement.locked });
+                      setCanvasMenu(null);
+                    }}
+                    className="flex h-7 items-center gap-2 px-3 text-left"
+                    style={{ color: "var(--text-primary)" }}
+                  >
+                    {selectedElement.locked ? (
+                      <Unlock size={12} strokeWidth={1.5} />
+                    ) : (
+                      <Lock size={12} strokeWidth={1.5} />
+                    )}
+                    {selectedElement.locked ? "Unlock" : "Lock"}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      updateElementById(selectedElement.id, { visible: false });
+                      setSelectedIds([]);
+                      setCanvasMenu(null);
+                    }}
+                    className="flex h-7 items-center gap-2 px-3 text-left"
+                    style={{ color: "var(--text-primary)" }}
+                  >
+                    <EyeOff size={12} strokeWidth={1.5} />
+                    Hide layer
+                  </button>
+                </>
+              ) : null}
+
+              <div className="my-1 h-px" style={{ backgroundColor: "var(--border-subtle)" }} />
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const { x, y } = canvasMenu;
+                  setCanvasMenu(null);
+                  openToolContextMenu(tool, x, y);
+                }}
+                className="flex h-7 items-center gap-2 px-3 text-left"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                <SlidersHorizontal size={12} strokeWidth={1.5} />
+                Tool options…
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  deleteSelection();
+                  setCanvasMenu(null);
+                }}
+                className="flex h-7 items-center justify-between px-3 text-left font-medium"
+                style={{ color: "var(--status-danger)" }}
+              >
+                <span className="flex items-center gap-2">
+                  <Trash2 size={12} strokeWidth={1.5} />
+                  {selectedIds.length > 1 ? `Delete ${selectedIds.length} selected` : "Delete"}
+                </span>
+                <span className="font-mono text-[10px]">Del</span>
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                role="menuitem"
+                disabled={clipboardRef.current.length === 0}
+                onClick={() => {
+                  pasteClipboard(canvasMenu.worldPt);
+                  setCanvasMenu(null);
+                }}
+                className="flex h-7 items-center justify-between px-3 text-left disabled:opacity-40"
+                style={{ color: "var(--text-primary)" }}
+              >
+                <span className="flex items-center gap-2">
+                  <ClipboardPaste size={12} strokeWidth={1.5} />
+                  Paste here
+                </span>
+                <span className="font-mono text-[10px]" style={{ color: "var(--text-muted)" }}>
+                  Ctrl+V
+                </span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  selectAllElements();
+                  setCanvasMenu(null);
+                }}
+                className="flex h-7 items-center justify-between px-3 text-left"
+                style={{ color: "var(--text-primary)" }}
+              >
+                <span className="flex items-center gap-2">
+                  <BoxSelect size={12} strokeWidth={1.5} />
+                  Select all
+                </span>
+                <span className="font-mono text-[10px]" style={{ color: "var(--text-muted)" }}>
+                  Ctrl+A
+                </span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setTool("circle-select");
+                  setCanvasMenu(null);
+                }}
+                className="flex h-7 items-center justify-between px-3 text-left"
+                style={{ color: "var(--text-primary)" }}
+              >
+                <span className="flex items-center gap-2">
+                  <CircleDashed size={12} strokeWidth={1.5} />
+                  Circle select
+                </span>
+                <span className="font-mono text-[10px]" style={{ color: "var(--text-muted)" }}>
+                  C
+                </span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setTool("marquee");
+                  setCanvasMenu(null);
+                }}
+                className="flex h-7 items-center justify-between px-3 text-left"
+                style={{ color: "var(--text-primary)" }}
+              >
+                <span className="flex items-center gap-2">
+                  <BoxSelect size={12} strokeWidth={1.5} />
+                  Box select
+                </span>
+                <span className="font-mono text-[10px]" style={{ color: "var(--text-muted)" }}>
+                  M
+                </span>
+              </button>
+
+              <div className="my-1 h-px" style={{ backgroundColor: "var(--border-subtle)" }} />
+
+              <button
+                type="button"
+                role="menuitem"
+                disabled={undoStack.length === 0}
+                onClick={() => {
+                  handleUndo();
+                  setCanvasMenu(null);
+                }}
+                className="flex h-7 items-center justify-between px-3 text-left disabled:opacity-40"
+                style={{ color: "var(--text-primary)" }}
+              >
+                <span className="flex items-center gap-2">
+                  <RotateCcw size={12} strokeWidth={1.5} />
+                  Undo
+                </span>
+                <span className="font-mono text-[10px]" style={{ color: "var(--text-muted)" }}>
+                  Ctrl+Z
+                </span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                disabled={redoStack.length === 0}
+                onClick={() => {
+                  handleRedo();
+                  setCanvasMenu(null);
+                }}
+                className="flex h-7 items-center justify-between px-3 text-left disabled:opacity-40"
+                style={{ color: "var(--text-primary)" }}
+              >
+                <span className="flex items-center gap-2">
+                  <RotateCw size={12} strokeWidth={1.5} />
+                  Redo
+                </span>
+                <span className="font-mono text-[10px]" style={{ color: "var(--text-muted)" }}>
+                  Ctrl+Shift+Z
+                </span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const { x, y } = canvasMenu;
+                  setCanvasMenu(null);
+                  openToolContextMenu(tool, x, y);
+                }}
+                className="flex h-7 items-center gap-2 px-3 text-left"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                <SlidersHorizontal size={12} strokeWidth={1.5} />
+                Tool options…
+              </button>
+
+              <div className="my-1 h-px" style={{ backgroundColor: "var(--border-subtle)" }} />
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  commitElements(() => []);
+                  setSelectedIds([]);
+                  setCanvasMenu(null);
+                }}
+                className="flex h-7 items-center gap-2 px-3 text-left font-medium"
+                style={{ color: "var(--status-danger)" }}
+              >
+                <Trash2 size={12} strokeWidth={1.5} />
+                Clear canvas
+              </button>
+            </>
+          )}
+        </div>
+      ) : null}
 
       {/* Photoshop-style Right-Click Tool Options Context Menu */}
       {toolMenu ? (

@@ -1,6 +1,7 @@
 export type CanvasTool =
   | "select"
   | "marquee"
+  | "circle-select"
   | "pan"
   | "zoom"
   | "eyedropper"
@@ -308,6 +309,58 @@ export function elementsInMarquee(elements: CanvasElement[], rect: Bounds): stri
       return !(b.x + b.width < rx1 || b.x > rx2 || b.y + b.height < ry1 || b.y > ry2);
     })
     .map((el) => el.id);
+}
+
+/**
+ * Selects visible, unlocked elements intersecting an ellipse/circle selection region.
+ */
+export function elementsInEllipse(elements: CanvasElement[], rect: Bounds): string[] {
+  const rx = Math.abs(rect.width) / 2;
+  const ry = Math.abs(rect.height) / 2;
+  if (rx < 1 || ry < 1) return [];
+
+  const cx = Math.min(rect.x, rect.x + rect.width) + rx;
+  const cy = Math.min(rect.y, rect.y + rect.height) + ry;
+
+  return elements
+    .filter((el) => el.visible !== false && !el.locked)
+    .filter((el) => {
+      if ((el.type === "pen" || el.type === "marker") && el.points && el.points.length > 0) {
+        return el.points.some((p) => {
+          const nx = (p.x - cx) / rx;
+          const ny = (p.y - cy) / ry;
+          return nx * nx + ny * ny <= 1;
+        });
+      }
+      const b = getElementBounds(el);
+      // Closest point on element bounding box to the ellipse center
+      const closestX = Math.max(b.x, Math.min(cx, b.x + b.width));
+      const closestY = Math.max(b.y, Math.min(cy, b.y + b.height));
+      const nx = (closestX - cx) / rx;
+      const ny = (closestY - cy) / ry;
+      return nx * nx + ny * ny <= 1;
+    })
+    .map((el) => el.id);
+}
+
+export function getSelectionBounds(elements: CanvasElement[], ids: string[]): Bounds | null {
+  const set = new Set(ids);
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let count = 0;
+  for (const el of elements) {
+    if (!set.has(el.id) || el.visible === false) continue;
+    const b = getElementBounds(el);
+    minX = Math.min(minX, b.x);
+    minY = Math.min(minY, b.y);
+    maxX = Math.max(maxX, b.x + b.width);
+    maxY = Math.max(maxY, b.y + b.height);
+    count += 1;
+  }
+  if (count === 0) return null;
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
 }
 
 function escapeXml(value: string): string {

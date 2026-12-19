@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   duplicateElement,
+  elementsInEllipse,
   elementsInMarquee,
   exportSceneToSvg,
   getElementBounds,
+  getSelectionBounds,
   hitTestElement,
   moveElement,
   resizeElementFromHandle,
@@ -66,6 +68,30 @@ describe("custom whiteboard engine", () => {
       { ...sampleRect, id: "r4", x: 120, y: 100, visible: false },
     ];
     expect(elementsInMarquee(els, { x: 80, y: 60, width: 200, height: 150 })).toEqual(["r1"]);
+  });
+
+  it("ellipse-selects elements inside a circle/ellipse and excludes corner misses", () => {
+    const inside: CanvasElement = { ...sampleRect, id: "in", x: 130, y: 130, width: 40, height: 40 };
+    const cornerMiss: CanvasElement = { ...sampleRect, id: "corner", x: 50, y: 50, width: 20, height: 20 };
+    const locked: CanvasElement = { ...inside, id: "lock", locked: true };
+    const els = [inside, cornerMiss, locked];
+    // Circle centered at (150, 150) with radius 100 => bounding box (50, 50, 200, 200)
+    // Corner at (50, 50)-(70, 70) is outside the circle radius even though inside its box
+    expect(elementsInEllipse(els, { x: 50, y: 50, width: 200, height: 200 })).toEqual(["in"]);
+  });
+
+  it("computes combined selection bounds for multi-select", () => {
+    const els: CanvasElement[] = [
+      sampleRect,
+      { ...sampleRect, id: "r2", x: 300, y: 200, width: 50, height: 60 },
+    ];
+    expect(getSelectionBounds(els, ["r1", "r2"])).toEqual({
+      x: 100,
+      y: 80,
+      width: 250,
+      height: 180,
+    });
+    expect(getSelectionBounds(els, [])).toBeNull();
   });
 
   it("exports diamond and rounded rectangle SVG markup cleanly", () => {
