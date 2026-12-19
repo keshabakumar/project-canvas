@@ -351,6 +351,10 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
   const clipboardRef = useRef<CanvasElement[]>([]);
   const marqueeModeRef = useRef<"rect" | "ellipse">("rect");
   const suppressNextSyncRef = useRef(false);
+  const lastReceivedOverlayStateRef = useRef<SyncedToolState | null>(null);
+  const lastPushedSyncKeyRef = useRef<string | null>(null);
+  const editingOpenedAtRef = useRef<number>(0);
+  const textInputRef = useRef<HTMLTextAreaElement | null>(null);
   const onSyncedChangeRef = useRef(onSyncedToolStateChange);
   onSyncedChangeRef.current = onSyncedToolStateChange;
   const lastSharedToolRef = useRef<SyncedAnnotationTool>("pen");
@@ -426,18 +430,60 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     });
   }, [theme]);
 
-  // Receive live tool/color/stroke/autoShape updates from Screen Annotation overlay
+  // Receive live tool/color/stroke/autoShape updates from Screen Annotation overlay.
+  // Only apply fields that actually changed so non-overlay Whiteboard tools (Text, Sticky,
+  // Select, Circle Select, Line, Diamond) are NEVER overwritten back to "pen".
   useEffect(() => {
     if (!syncedToolState) return;
+    const prevReceived = lastReceivedOverlayStateRef.current;
+    lastReceivedOverlayStateRef.current = syncedToolState;
+    lastPushedSyncKeyRef.current = JSON.stringify({
+      tool: syncedToolState.tool,
+      color: syncedToolState.color,
+      strokeWidth: syncedToolState.strokeWidth,
+      autoShape: syncedToolState.autoShape ?? true,
+    });
+
+    if (!prevReceived) {
+      // Initial hydration: sync color/width/autoShape without hijacking user's active tool
+      suppressNextSyncRef.current = true;
+      lastSharedToolRef.current = syncedToolState.tool;
+      setStroke((prev) => (prev === syncedToolState.color ? prev : syncedToolState.color));
+      setStrokeWidth((prev) =>
+        prev === syncedToolState.strokeWidth ? prev : syncedToolState.strokeWidth,
+      );
+      if (typeof syncedToolState.autoShape === "boolean") {
+        setAutoShape((prev) =>
+          prev === syncedToolState.autoShape ? prev : syncedToolState.autoShape!,
+        );
+      }
+      return;
+    }
+
+    const toolChanged = prevReceived.tool !== syncedToolState.tool;
+    const colorChanged = prevReceived.color !== syncedToolState.color;
+    const widthChanged = prevReceived.strokeWidth !== syncedToolState.strokeWidth;
+    const autoChanged =
+      typeof syncedToolState.autoShape === "boolean" &&
+      prevReceived.autoShape !== syncedToolState.autoShape;
+
+    if (!toolChanged && !colorChanged && !widthChanged && !autoChanged) return;
+
     suppressNextSyncRef.current = true;
-    const mappedTool = ANNOTATION_TO_WHITEBOARD[syncedToolState.tool];
-    lastSharedToolRef.current = syncedToolState.tool;
-    setTool((prev) => (prev === mappedTool ? prev : mappedTool));
-    setStroke((prev) => (prev === syncedToolState.color ? prev : syncedToolState.color));
-    setStrokeWidth((prev) =>
-      prev === syncedToolState.strokeWidth ? prev : syncedToolState.strokeWidth,
-    );
-    if (typeof syncedToolState.autoShape === "boolean") {
+    if (toolChanged) {
+      lastSharedToolRef.current = syncedToolState.tool;
+      const mappedTool = ANNOTATION_TO_WHITEBOARD[syncedToolState.tool];
+      setTool((prev) => (prev === mappedTool ? prev : mappedTool));
+    }
+    if (colorChanged) {
+      setStroke((prev) => (prev === syncedToolState.color ? prev : syncedToolState.color));
+    }
+    if (widthChanged) {
+      setStrokeWidth((prev) =>
+        prev === syncedToolState.strokeWidth ? prev : syncedToolState.strokeWidth,
+      );
+    }
+    if (autoChanged && typeof syncedToolState.autoShape === "boolean") {
       setAutoShape((prev) =>
         prev === syncedToolState.autoShape ? prev : syncedToolState.autoShape!,
       );
@@ -455,13 +501,31 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     if (mapped) {
       lastSharedToolRef.current = mapped;
     }
-    onSyncedChangeRef.current({
+    const payload: SyncedToolState = {
       tool: lastSharedToolRef.current,
       color: stroke,
       strokeWidth,
       autoShape,
-    });
+    };
+    const key = JSON.stringify(payload);
+    if (lastPushedSyncKeyRef.current === key) return;
+    lastPushedSyncKeyRef.current = key;
+    onSyncedChangeRef.current(payload);
   }, [tool, stroke, strokeWidth, autoShape]);
+
+  // Focus inline text/sticky editor reliably after mount
+  useEffect(() => {
+    if (!editingText) return;
+    const raf = window.requestAnimationFrame(() => {
+      const el = textInputRef.current;
+      if (el) {
+        el.focus();
+        const len = el.value.length;
+        el.setSelectionRange(len, len);
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [editingText?.id]);
 
   const clearHoldTimer = useCallback(() => {
     if (holdTimerRef.current !== null) {
@@ -989,8 +1053,13 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
   ]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (editingText) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    if (editingText) {
+      commitInlineText();
+      return;
+    }
+    if (tool !== "text" && tool !== "sticky") {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }
 
     if (e.button === 1 || tool === "pan") {
       panStartRef.current = { x: e.clientX, y: e.clientY, origX: offset.x, origY: offset.y };
@@ -1075,6 +1144,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     }
 
     if (tool === "text") {
+      e.preventDefault();
       const id = createElementId();
       const textEl: CanvasElement = {
         id,
@@ -1092,12 +1162,14 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
       };
       commitElements((prev) => [...prev, textEl]);
       setSelectedIds([id]);
+      editingOpenedAtRef.current = Date.now();
       setEditingText({ id, x: pt.x, y: pt.y, value: "" });
       setTool("select");
       return;
     }
 
     if (tool === "sticky") {
+      e.preventDefault();
       const id = createElementId();
       const noteEl: CanvasElement = {
         id,
@@ -1115,6 +1187,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
       };
       commitElements((prev) => [...prev, noteEl]);
       setSelectedIds([id]);
+      editingOpenedAtRef.current = Date.now();
       setEditingText({ id, x: pt.x + 12, y: pt.y + 12, value: "" });
       setTool("select");
       return;
@@ -1354,6 +1427,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
       const el = elements[i]!;
       if (!el.locked && (el.type === "text" || el.type === "sticky") && hitTestElement(el, pt)) {
         setSelectedIds([el.id]);
+        editingOpenedAtRef.current = Date.now();
         setEditingText({
           id: el.id,
           x: el.type === "sticky" ? el.x + 12 : el.x,
@@ -1377,13 +1451,26 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
 
   const commitInlineText = () => {
     if (!editingText) return;
-    const trimmed = editingText.value;
+    const rawValue = editingText.value;
     const targetId = editingText.id;
     setEditingText(null);
+    const lines = rawValue.split("\n");
+    const longestLine = Math.max(1, ...lines.map((l) => l.length));
     commitElements((prev) =>
       prev
-        .map((el) => (el.id === targetId ? { ...el, text: trimmed } : el))
-        .filter((el) => !(el.id === targetId && el.type === "text" && !trimmed.trim())),
+        .map((el) => {
+          if (el.id !== targetId) return el;
+          if (el.type === "text") {
+            return {
+              ...el,
+              text: rawValue,
+              width: Math.max(60, longestLine * 10.5),
+              height: Math.max(26, lines.length * 24),
+            };
+          }
+          return { ...el, text: rawValue };
+        })
+        .filter((el) => !(el.id === targetId && el.type === "text" && !rawValue.trim())),
     );
   };
 
@@ -1916,26 +2003,41 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
 
           {editingText ? (
             <textarea
+              ref={textInputRef}
               autoFocus
               value={editingText.value}
               onChange={(e) => setEditingText({ ...editingText, value: e.target.value })}
-              onBlur={commitInlineText}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") commitInlineText();
+              onBlur={() => {
+                // Ignore synthetic blur immediately after mounting from canvas pointerdown
+                if (Date.now() - editingOpenedAtRef.current < 120) {
+                  textInputRef.current?.focus();
+                  return;
+                }
+                commitInlineText();
               }}
-              placeholder="Type note…"
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  commitInlineText();
+                } else if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  commitInlineText();
+                }
+              }}
+              placeholder="Type text… (Enter to place)"
               style={{
                 position: "absolute",
                 left: editingText.x * zoom + offset.x,
                 top: editingText.y * zoom + offset.y,
-                minWidth: 140,
+                zIndex: 40,
+                minWidth: 160,
                 minHeight: 36,
-                padding: 4,
-                fontSize: 15,
+                padding: "4px 6px",
+                fontSize: 16,
                 lineHeight: 1.35,
                 background: "var(--bg-surface)",
                 color: "var(--text-primary)",
-                border: "1px solid var(--accent)",
+                border: "1.5px solid var(--accent)",
                 borderRadius: 6,
                 outline: "none",
                 resize: "both",
