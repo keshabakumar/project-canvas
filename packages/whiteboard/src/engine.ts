@@ -1,17 +1,25 @@
 export type CanvasTool =
   | "select"
+  | "marquee"
   | "pan"
+  | "zoom"
+  | "eyedropper"
   | "pen"
   | "marker"
+  | "eraser"
   | "line"
   | "arrow"
   | "rect"
+  | "round-rect"
   | "ellipse"
+  | "diamond"
   | "sticky"
   | "text"
-  | "eraser";
+  | "image";
 
 export type GridStyle = "dots" | "lines" | "none";
+
+export type ResizeHandle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
 
 export interface CanvasPoint {
   x: number;
@@ -20,7 +28,19 @@ export interface CanvasPoint {
 
 export interface CanvasElement {
   id: string;
-  type: "pen" | "marker" | "line" | "arrow" | "rect" | "ellipse" | "sticky" | "text";
+  name?: string;
+  type:
+    | "pen"
+    | "marker"
+    | "line"
+    | "arrow"
+    | "rect"
+    | "round-rect"
+    | "ellipse"
+    | "diamond"
+    | "sticky"
+    | "text"
+    | "image";
   x: number;
   y: number;
   width: number;
@@ -29,8 +49,11 @@ export interface CanvasElement {
   fill: string;
   strokeWidth: number;
   opacity: number;
+  visible?: boolean;
+  locked?: boolean;
   points?: CanvasPoint[];
   text?: string;
+  imageDataUrl?: string;
 }
 
 export interface CanvasScene {
@@ -72,6 +95,23 @@ export function createElementId(): string {
   return `el-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+export function defaultLayerLabel(type: CanvasElement["type"], index: number): string {
+  const labels: Record<CanvasElement["type"], string> = {
+    pen: "Brush stroke",
+    marker: "Marker",
+    line: "Line",
+    arrow: "Arrow",
+    rect: "Rectangle",
+    "round-rect": "Rounded rect",
+    ellipse: "Ellipse",
+    diamond: "Diamond",
+    sticky: "Sticky note",
+    text: "Text layer",
+    image: "Image layer",
+  };
+  return `${labels[type]} ${index}`;
+}
+
 export function getElementBounds(el: CanvasElement): Bounds {
   if ((el.type === "pen" || el.type === "marker") && el.points && el.points.length > 0) {
     let minX = Infinity;
@@ -92,6 +132,19 @@ export function getElementBounds(el: CanvasElement): Bounds {
     };
   }
 
+  if (el.type === "line" || el.type === "arrow") {
+    const x1 = el.x;
+    const y1 = el.y;
+    const x2 = el.x + el.width;
+    const y2 = el.y + el.height;
+    return {
+      x: Math.min(x1, x2),
+      y: Math.min(y1, y2),
+      width: Math.max(4, Math.abs(x2 - x1)),
+      height: Math.max(4, Math.abs(y2 - y1)),
+    };
+  }
+
   const x = el.width >= 0 ? el.x : el.x + el.width;
   const y = el.height >= 0 ? el.y : el.y + el.height;
   return {
@@ -99,6 +152,80 @@ export function getElementBounds(el: CanvasElement): Bounds {
     y,
     width: Math.max(4, Math.abs(el.width)),
     height: Math.max(4, Math.abs(el.height)),
+  };
+}
+
+export function getHandlePositions(bounds: Bounds, pad = 0): Record<ResizeHandle, CanvasPoint> {
+  const x1 = bounds.x - pad;
+  const y1 = bounds.y - pad;
+  const x2 = bounds.x + bounds.width + pad;
+  const y2 = bounds.y + bounds.height + pad;
+  const mx = (x1 + x2) / 2;
+  const my = (y1 + y2) / 2;
+  return {
+    nw: { x: x1, y: y1 },
+    n: { x: mx, y: y1 },
+    ne: { x: x2, y: y1 },
+    e: { x: x2, y: my },
+    se: { x: x2, y: y2 },
+    s: { x: mx, y: y2 },
+    sw: { x: x1, y: y2 },
+    w: { x: x1, y: my },
+  };
+}
+
+export function hitTestResizeHandle(
+  el: CanvasElement,
+  pt: CanvasPoint,
+  zoom: number,
+): ResizeHandle | null {
+  if (el.type === "pen" || el.type === "marker" || el.type === "line" || el.type === "arrow") {
+    return null;
+  }
+  const b = getElementBounds(el);
+  const handles = getHandlePositions(b, 6 / zoom);
+  const radius = 8 / zoom;
+  for (const [key, pos] of Object.entries(handles) as Array<[ResizeHandle, CanvasPoint]>) {
+    if (Math.abs(pt.x - pos.x) <= radius && Math.abs(pt.y - pos.y) <= radius) {
+      return key;
+    }
+  }
+  return null;
+}
+
+export function resizeElementFromHandle(
+  base: CanvasElement,
+  handle: ResizeHandle,
+  dx: number,
+  dy: number,
+): CanvasElement {
+  const b = getElementBounds(base);
+  let left = b.x;
+  let right = b.x + b.width;
+  let top = b.y;
+  let bottom = b.y + b.height;
+
+  if (handle.includes("w")) left += dx;
+  if (handle.includes("e")) right += dx;
+  if (handle.includes("n")) top += dy;
+  if (handle.includes("s")) bottom += dy;
+
+  const minSize = 16;
+  if (right - left < minSize) {
+    if (handle.includes("w")) left = right - minSize;
+    else right = left + minSize;
+  }
+  if (bottom - top < minSize) {
+    if (handle.includes("n")) top = bottom - minSize;
+    else bottom = top + minSize;
+  }
+
+  return {
+    ...base,
+    x: left,
+    y: top,
+    width: right - left,
+    height: bottom - top,
   };
 }
 
@@ -119,6 +246,7 @@ export function duplicateElement(el: CanvasElement, offset = 24): CanvasElement 
   return {
     ...moved,
     id: createElementId(),
+    name: el.name ? `${el.name} copy` : undefined,
   };
 }
 
@@ -132,6 +260,8 @@ function pointToSegmentDistance(pt: CanvasPoint, a: CanvasPoint, b: CanvasPoint)
 }
 
 export function hitTestElement(el: CanvasElement, pt: CanvasPoint, tolerance = 8): boolean {
+  if (el.visible === false) return false;
+
   if ((el.type === "pen" || el.type === "marker") && el.points && el.points.length > 0) {
     const threshold = Math.max(tolerance, el.strokeWidth);
     if (el.points.length === 1) {
@@ -165,6 +295,21 @@ export function hitTestElement(el: CanvasElement, pt: CanvasPoint, tolerance = 8
   );
 }
 
+export function elementsInMarquee(elements: CanvasElement[], rect: Bounds): string[] {
+  const rx1 = Math.min(rect.x, rect.x + rect.width);
+  const ry1 = Math.min(rect.y, rect.y + rect.height);
+  const rx2 = Math.max(rect.x, rect.x + rect.width);
+  const ry2 = Math.max(rect.y, rect.y + rect.height);
+
+  return elements
+    .filter((el) => el.visible !== false && !el.locked)
+    .filter((el) => {
+      const b = getElementBounds(el);
+      return !(b.x + b.width < rx1 || b.x > rx2 || b.y + b.height < ry1 || b.y > ry2);
+    })
+    .map((el) => el.id);
+}
+
 function escapeXml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
@@ -177,7 +322,8 @@ export function exportSceneToSvg(
   elements: CanvasElement[],
   backgroundColor: string,
 ): string {
-  if (elements.length === 0) {
+  const visible = elements.filter((el) => el.visible !== false);
+  if (visible.length === 0) {
     return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600"><rect width="800" height="600" fill="${escapeXml(backgroundColor)}" /></svg>`;
   }
 
@@ -185,7 +331,7 @@ export function exportSceneToSvg(
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
-  for (const el of elements) {
+  for (const el of visible) {
     const b = getElementBounds(el);
     minX = Math.min(minX, b.x);
     minY = Math.min(minY, b.y);
@@ -198,7 +344,7 @@ export function exportSceneToSvg(
   const vw = Math.max(200, Math.ceil(maxX - minX + pad * 2));
   const vh = Math.max(200, Math.ceil(maxY - minY + pad * 2));
 
-  const body = elements
+  const body = visible
     .map((el) => {
       if ((el.type === "pen" || el.type === "marker") && el.points && el.points.length > 0) {
         const d = el.points
@@ -221,9 +367,9 @@ export function exportSceneToSvg(
         }
         return out;
       }
-      if (el.type === "rect" || el.type === "sticky") {
+      if (el.type === "rect" || el.type === "round-rect" || el.type === "sticky") {
         const b = getElementBounds(el);
-        const rx = el.type === "sticky" ? 6 : 8;
+        const rx = el.type === "round-rect" ? 18 : el.type === "sticky" ? 6 : 2;
         const fill = el.type === "sticky" ? el.fill || "rgba(245, 158, 11, 0.22)" : el.fill;
         let out = `<rect x="${b.x}" y="${b.y}" width="${b.width}" height="${b.height}" rx="${rx}" fill="${escapeXml(fill)}" stroke="${escapeXml(el.stroke)}" stroke-width="${el.strokeWidth}" opacity="${el.opacity}" />`;
         if (el.type === "sticky" && el.text) {
@@ -231,12 +377,22 @@ export function exportSceneToSvg(
         }
         return out;
       }
+      if (el.type === "diamond") {
+        const b = getElementBounds(el);
+        const mx = b.x + b.width / 2;
+        const my = b.y + b.height / 2;
+        return `<polygon points="${mx},${b.y} ${b.x + b.width},${my} ${mx},${b.y + b.height} ${b.x},${my}" fill="${escapeXml(el.fill)}" stroke="${escapeXml(el.stroke)}" stroke-width="${el.strokeWidth}" opacity="${el.opacity}" />`;
+      }
       if (el.type === "ellipse") {
         const b = getElementBounds(el);
         return `<ellipse cx="${b.x + b.width / 2}" cy="${b.y + b.height / 2}" rx="${b.width / 2}" ry="${b.height / 2}" fill="${escapeXml(el.fill)}" stroke="${escapeXml(el.stroke)}" stroke-width="${el.strokeWidth}" opacity="${el.opacity}" />`;
       }
       if (el.type === "text" && el.text) {
         return `<text x="${el.x}" y="${el.y + 18}" font-size="18" font-family="sans-serif" fill="${escapeXml(el.stroke)}" opacity="${el.opacity}">${escapeXml(el.text)}</text>`;
+      }
+      if (el.type === "image" && el.imageDataUrl) {
+        const b = getElementBounds(el);
+        return `<image href="${escapeXml(el.imageDataUrl)}" x="${b.x}" y="${b.y}" width="${b.width}" height="${b.height}" opacity="${el.opacity}" />`;
       }
       return "";
     })

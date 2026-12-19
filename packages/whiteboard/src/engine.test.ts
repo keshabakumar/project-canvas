@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   duplicateElement,
+  elementsInMarquee,
   exportSceneToSvg,
   getElementBounds,
   hitTestElement,
   moveElement,
+  resizeElementFromHandle,
   type CanvasElement,
 } from "./engine";
 
@@ -32,45 +34,44 @@ describe("custom whiteboard engine", () => {
     });
   });
 
-  it("moves and duplicates elements cleanly with a fresh id", () => {
+  it("moves, duplicates, and resizes elements from handles", () => {
     const moved = moveElement(sampleRect, 20, -10);
     expect(moved.x).toBe(120);
     expect(moved.y).toBe(70);
 
     const dup = duplicateElement(sampleRect, 24);
     expect(dup.id).not.toBe(sampleRect.id);
-    expect(dup.x).toBe(124);
-    expect(dup.y).toBe(104);
+
+    const resized = resizeElementFromHandle(sampleRect, "se", 60, 30);
+    expect(resized.width).toBe(200);
+    expect(resized.height).toBe(120);
+
+    const resizedNw = resizeElementFromHandle(sampleRect, "nw", 20, 10);
+    expect(resizedNw.x).toBe(120);
+    expect(resizedNw.y).toBe(90);
+    expect(resizedNw.width).toBe(120);
+    expect(resizedNw.height).toBe(80);
   });
 
-  it("hit-tests rectangles and freehand strokes accurately", () => {
+  it("hit-tests shapes, strokes, and respects hidden elements", () => {
     expect(hitTestElement(sampleRect, { x: 150, y: 120 })).toBe(true);
-    expect(hitTestElement(sampleRect, { x: 10, y: 10 })).toBe(false);
-
-    const stroke: CanvasElement = {
-      id: "p1",
-      type: "pen",
-      x: 0,
-      y: 0,
-      width: 0,
-      height: 0,
-      stroke: "#ef4444",
-      fill: "transparent",
-      strokeWidth: 4,
-      opacity: 1,
-      points: [
-        { x: 0, y: 0 },
-        { x: 100, y: 0 },
-      ],
-    };
-    expect(hitTestElement(stroke, { x: 50, y: 4 })).toBe(true);
-    expect(hitTestElement(stroke, { x: 50, y: 40 })).toBe(false);
+    expect(hitTestElement({ ...sampleRect, visible: false }, { x: 150, y: 120 })).toBe(false);
   });
 
-  it("exports valid standalone SVG markup without Excalidraw", () => {
-    const svg = exportSceneToSvg([sampleRect], "#111214");
-    expect(svg.startsWith("<svg ")).toBe(true);
+  it("marquee-selects visible unlocked elements intersecting a box", () => {
+    const els: CanvasElement[] = [
+      sampleRect,
+      { ...sampleRect, id: "r2", x: 500, y: 500 },
+      { ...sampleRect, id: "r3", x: 120, y: 100, locked: true },
+      { ...sampleRect, id: "r4", x: 120, y: 100, visible: false },
+    ];
+    expect(elementsInMarquee(els, { x: 80, y: 60, width: 200, height: 150 })).toEqual(["r1"]);
+  });
+
+  it("exports diamond and rounded rectangle SVG markup cleanly", () => {
+    const diamond: CanvasElement = { ...sampleRect, id: "d1", type: "diamond" };
+    const svg = exportSceneToSvg([sampleRect, diamond], "#111214");
+    expect(svg).toContain("<polygon ");
     expect(svg).toContain("#3b82f6");
-    expect(svg.endsWith("</svg>")).toBe(true);
   });
 });

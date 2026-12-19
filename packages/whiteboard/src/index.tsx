@@ -1,41 +1,62 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  ArrowDown,
   ArrowDownToLine,
+  ArrowLeftRight,
+  ArrowUp,
   ArrowUpToLine,
+  BoxSelect,
+  Brush,
+  ChevronsLeft,
+  ChevronsRight,
   Circle,
   Copy,
+  Diamond,
   Download,
   Eraser,
+  Eye,
+  EyeOff,
   Hand,
   Highlighter,
+  ImagePlus,
+  Lock,
   Minus,
   MousePointer2,
   MoveUpRight,
   PanelRight,
-  PenTool,
+  Pipette,
   Plus,
   RotateCcw,
   RotateCw,
+  Search,
   Square,
   StickyNote,
   Trash2,
   Type,
+  Unlock,
 } from "lucide-react";
 import {
   FILL_PALETTE,
   STROKE_PALETTE,
   WIDTH_OPTIONS,
   createElementId,
+  defaultLayerLabel,
   duplicateElement,
+  elementsInMarquee,
   exportSceneToSvg,
   getElementBounds,
+  getHandlePositions,
   hitTestElement,
+  hitTestResizeHandle,
   moveElement,
+  resizeElementFromHandle,
+  type Bounds,
   type CanvasElement,
   type CanvasPoint,
   type CanvasScene,
   type CanvasTool,
   type GridStyle,
+  type ResizeHandle,
 } from "./engine";
 
 export type { CanvasElement, CanvasScene, CanvasTool, GridStyle };
@@ -57,26 +78,82 @@ export interface WhiteboardCanvasProps {
   onSceneChange?: (scene: WhiteboardSceneData) => void;
 }
 
-const TOOL_RAIL: Array<{
+interface ToolDef {
   id: CanvasTool;
   label: string;
   shortcut: string;
   icon: React.ComponentType<{ size?: number; strokeWidth?: number }>;
-}> = [
-  { id: "select", label: "Select", shortcut: "V", icon: MousePointer2 },
-  { id: "pan", label: "Pan canvas", shortcut: "H", icon: Hand },
-  { id: "pen", label: "Pen", shortcut: "P", icon: PenTool },
-  { id: "marker", label: "Marker", shortcut: "M", icon: Highlighter },
-  { id: "line", label: "Line", shortcut: "L", icon: Minus },
-  { id: "arrow", label: "Arrow", shortcut: "A", icon: MoveUpRight },
-  { id: "rect", label: "Rectangle", shortcut: "R", icon: Square },
-  { id: "ellipse", label: "Ellipse", shortcut: "O", icon: Circle },
-  { id: "sticky", label: "Sticky note", shortcut: "S", icon: StickyNote },
-  { id: "text", label: "Text", shortcut: "T", icon: Type },
-  { id: "eraser", label: "Eraser", shortcut: "E", icon: Eraser },
+}
+
+const TOOL_GROUPS: ToolDef[][] = [
+  [
+    { id: "select", label: "Move / Transform", shortcut: "V", icon: MousePointer2 },
+    { id: "marquee", label: "Marquee Select", shortcut: "M", icon: BoxSelect },
+    { id: "pan", label: "Hand Pan", shortcut: "H", icon: Hand },
+    { id: "zoom", label: "Zoom (Alt: Out)", shortcut: "Z", icon: Search },
+    { id: "eyedropper", label: "Eyedropper", shortcut: "I", icon: Pipette },
+  ],
+  [
+    { id: "pen", label: "Brush / Pen", shortcut: "B", icon: Brush },
+    { id: "marker", label: "Marker", shortcut: "K", icon: Highlighter },
+    { id: "eraser", label: "Eraser", shortcut: "E", icon: Eraser },
+  ],
+  [
+    { id: "line", label: "Line", shortcut: "L", icon: Minus },
+    { id: "arrow", label: "Arrow", shortcut: "A", icon: MoveUpRight },
+    { id: "rect", label: "Rectangle", shortcut: "R", icon: Square },
+    { id: "round-rect", label: "Rounded Rect", shortcut: "U", icon: Square },
+    { id: "ellipse", label: "Ellipse", shortcut: "O", icon: Circle },
+    { id: "diamond", label: "Diamond", shortcut: "N", icon: Diamond },
+  ],
+  [
+    { id: "text", label: "Type Tool", shortcut: "T", icon: Type },
+    { id: "sticky", label: "Sticky Note", shortcut: "S", icon: StickyNote },
+    { id: "image", label: "Place Image", shortcut: "G", icon: ImagePlus },
+  ],
 ];
 
-function drawElement(ctx: CanvasRenderingContext2D, el: CanvasElement): void {
+const HANDLE_CURSORS: Record<ResizeHandle, string> = {
+  nw: "nwse-resize",
+  n: "ns-resize",
+  ne: "nesw-resize",
+  e: "ew-resize",
+  se: "nwse-resize",
+  s: "ns-resize",
+  sw: "nesw-resize",
+  w: "ew-resize",
+};
+
+const VALID_TYPES = new Set([
+  "pen",
+  "marker",
+  "line",
+  "arrow",
+  "rect",
+  "round-rect",
+  "ellipse",
+  "diamond",
+  "sticky",
+  "text",
+  "image",
+]);
+
+function parseInitialElements(initialData?: WhiteboardSceneData): CanvasElement[] {
+  const raw = initialData?.elements;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((item): item is CanvasElement => {
+    if (!item || typeof item !== "object") return false;
+    return VALID_TYPES.has(String((item as { type?: unknown }).type));
+  });
+}
+
+function drawElement(
+  ctx: CanvasRenderingContext2D,
+  el: CanvasElement,
+  imageCache: Map<string, HTMLImageElement>,
+): void {
+  if (el.visible === false) return;
+
   ctx.save();
   ctx.globalAlpha = el.opacity;
   ctx.strokeStyle = el.stroke;
@@ -118,9 +195,9 @@ function drawElement(ctx: CanvasRenderingContext2D, el: CanvasElement): void {
       ctx.lineTo(x2 - head * Math.cos(angle + Math.PI / 6), y2 - head * Math.sin(angle + Math.PI / 6));
       ctx.stroke();
     }
-  } else if (el.type === "rect" || el.type === "sticky") {
+  } else if (el.type === "rect" || el.type === "round-rect" || el.type === "sticky") {
     const b = getElementBounds(el);
-    const radius = el.type === "sticky" ? 6 : 8;
+    const radius = el.type === "round-rect" ? 18 : el.type === "sticky" ? 6 : 2;
     ctx.beginPath();
     ctx.roundRect(b.x, b.y, b.width, b.height, radius);
     if (el.type === "sticky") {
@@ -134,11 +211,22 @@ function drawElement(ctx: CanvasRenderingContext2D, el: CanvasElement): void {
       ctx.fillStyle = el.stroke;
       ctx.font = "500 13px Inter, -apple-system, sans-serif";
       ctx.textBaseline = "top";
-      const lines = el.text.split("\n");
-      lines.forEach((line, idx) => {
+      el.text.split("\n").forEach((line, idx) => {
         ctx.fillText(line, b.x + 12, b.y + 12 + idx * 18, Math.max(20, b.width - 24));
       });
     }
+  } else if (el.type === "diamond") {
+    const b = getElementBounds(el);
+    const mx = b.x + b.width / 2;
+    const my = b.y + b.height / 2;
+    ctx.beginPath();
+    ctx.moveTo(mx, b.y);
+    ctx.lineTo(b.x + b.width, my);
+    ctx.lineTo(mx, b.y + b.height);
+    ctx.lineTo(b.x, my);
+    ctx.closePath();
+    if (el.fill && el.fill !== "transparent") ctx.fill();
+    ctx.stroke();
   } else if (el.type === "ellipse") {
     const b = getElementBounds(el);
     ctx.beginPath();
@@ -149,32 +237,21 @@ function drawElement(ctx: CanvasRenderingContext2D, el: CanvasElement): void {
     ctx.fillStyle = el.stroke;
     ctx.font = "500 18px Inter, -apple-system, sans-serif";
     ctx.textBaseline = "top";
-    const lines = el.text.split("\n");
-    lines.forEach((line, idx) => {
+    el.text.split("\n").forEach((line, idx) => {
       ctx.fillText(line, el.x, el.y + idx * 24);
     });
+  } else if (el.type === "image" && el.imageDataUrl) {
+    const b = getElementBounds(el);
+    const cached = imageCache.get(el.imageDataUrl);
+    if (cached && cached.complete && cached.naturalWidth > 0) {
+      ctx.drawImage(cached, b.x, b.y, b.width, b.height);
+    } else {
+      ctx.strokeStyle = "#3b82f6";
+      ctx.strokeRect(b.x, b.y, b.width, b.height);
+    }
   }
 
   ctx.restore();
-}
-
-function parseInitialElements(initialData?: WhiteboardSceneData): CanvasElement[] {
-  const raw = initialData?.elements;
-  if (!Array.isArray(raw)) return [];
-  return raw.filter((item): item is CanvasElement => {
-    if (!item || typeof item !== "object") return false;
-    const type = (item as { type?: unknown }).type;
-    return (
-      type === "pen" ||
-      type === "marker" ||
-      type === "line" ||
-      type === "arrow" ||
-      type === "rect" ||
-      type === "ellipse" ||
-      type === "sticky" ||
-      type === "text"
-    );
-  });
 }
 
 export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
@@ -188,25 +265,30 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
   const gridColor = theme === "dark" ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.09)";
 
   const [tool, setTool] = useState<CanvasTool>("pen");
+  const [doubleCol, setDoubleCol] = useState<boolean>(true);
   const [stroke, setStroke] = useState<string>(defaultStroke);
   const [fill, setFill] = useState<string>("transparent");
   const [strokeWidth, setStrokeWidth] = useState<number>(2.5);
   const [opacity, setOpacity] = useState<number>(1);
   const [gridStyle, setGridStyle] = useState<GridStyle>(initialData?.gridStyle ?? "dots");
   const [showInspector, setShowInspector] = useState<boolean>(true);
+  const [rightTab, setRightTab] = useState<"properties" | "layers">("layers");
 
   const [elements, setElements] = useState<CanvasElement[]>(() =>
     parseInitialElements(initialData),
   );
   const [undoStack, setUndoStack] = useState<CanvasElement[][]>([]);
   const [redoStack, setRedoStack] = useState<CanvasElement[][]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [hoverCursor, setHoverCursor] = useState<string | null>(null);
   const [editingText, setEditingText] = useState<{
     id: string;
     x: number;
     y: number;
     value: string;
   } | null>(null);
+  const [renamingLayerId, setRenamingLayerId] = useState<string | null>(null);
+  const [layerDraftName, setLayerDraftName] = useState("");
 
   const [zoom, setZoom] = useState<number>(initialData?.zoom ?? 1);
   const [offset, setOffset] = useState<CanvasPoint>({
@@ -215,15 +297,31 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
   });
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const fgInputRef = useRef<HTMLInputElement | null>(null);
+  const bgInputRef = useRef<HTMLInputElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
   const activeElementRef = useRef<CanvasElement | null>(null);
+  const marqueeRef = useRef<Bounds | null>(null);
   const panStartRef = useRef<{ x: number; y: number; origX: number; origY: number } | null>(null);
-  const dragStartRef = useRef<{ id: string; x: number; y: number; base: CanvasElement } | null>(null);
+  const dragGroupRef = useRef<{ x: number; y: number; snapshot: CanvasElement[] } | null>(null);
+  const resizeRef = useRef<{
+    id: string;
+    handle: ResizeHandle;
+    startX: number;
+    startY: number;
+    base: CanvasElement;
+  } | null>(null);
   const isDrawingRef = useRef(false);
   const debounceRef = useRef<number | null>(null);
   const onSceneChangeRef = useRef(onSceneChange);
   onSceneChangeRef.current = onSceneChange;
 
-  // Reset state cleanly when switching project/page
+  const primarySelectedId = selectedIds.length === 1 ? selectedIds[0]! : null;
+  const selectedElement = primarySelectedId
+    ? elements.find((el) => el.id === primarySelectedId) ?? null
+    : null;
+
   useEffect(() => {
     setElements(parseInitialElements(initialData));
     setGridStyle(initialData?.gridStyle ?? "dots");
@@ -231,12 +329,11 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     setOffset({ x: initialData?.offsetX ?? 0, y: initialData?.offsetY ?? 0 });
     setUndoStack([]);
     setRedoStack([]);
-    setSelectedId(null);
+    setSelectedIds([]);
     setEditingText(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageKey]);
 
-  // Keep default pen readable when toggling dark/light theme
   useEffect(() => {
     setStroke((prev) => {
       if (theme === "dark" && prev === "#111827") return "#f1f3f5";
@@ -276,6 +373,19 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     [gridStyle, offset, schedulePersist, zoom],
   );
 
+  // Preload image data URLs into cache so drawImage works smoothly
+  useEffect(() => {
+    for (const el of elements) {
+      if (el.type === "image" && el.imageDataUrl && !imageCacheRef.current.has(el.imageDataUrl)) {
+        const img = new Image();
+        img.onload = () => redraw();
+        img.src = el.imageDataUrl;
+        imageCacheRef.current.set(el.imageDataUrl, img);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [elements]);
+
   const redraw = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -291,7 +401,6 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     ctx.fillStyle = canvasBg;
     ctx.fillRect(0, 0, width, height);
 
-    // Subtle drafting grid
     if (gridStyle !== "none") {
       const step = 28 * zoom;
       if (step >= 8) {
@@ -325,41 +434,63 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     ctx.scale(zoom, zoom);
 
     for (const el of elements) {
-      drawElement(ctx, el);
+      drawElement(ctx, el, imageCacheRef.current);
     }
     if (activeElementRef.current) {
-      drawElement(ctx, activeElementRef.current);
+      drawElement(ctx, activeElementRef.current, imageCacheRef.current);
     }
 
-    // Crisp selection outline
-    if (selectedId) {
-      const selected = elements.find((el) => el.id === selectedId);
-      if (selected) {
-        const b = getElementBounds(selected);
-        const pad = 6 / zoom;
+    // Selection outlines + 8 resize handles for single selected shape
+    if (selectedIds.length > 0) {
+      const pad = 6 / zoom;
+      const hs = 6 / zoom;
+      for (const id of selectedIds) {
+        const sel = elements.find((el) => el.id === id);
+        if (!sel || sel.visible === false) continue;
+        const b = getElementBounds(sel);
         ctx.save();
-        ctx.strokeStyle = "#3b82f6";
+        ctx.strokeStyle = sel.locked ? "#f59e0b" : "#3b82f6";
         ctx.lineWidth = 1.5 / zoom;
         ctx.setLineDash([5 / zoom, 4 / zoom]);
         ctx.strokeRect(b.x - pad, b.y - pad, b.width + pad * 2, b.height + pad * 2);
         ctx.setLineDash([]);
-        ctx.fillStyle = "#3b82f6";
-        const hs = 6 / zoom;
-        const handles: ReadonlyArray<readonly [number, number]> = [
-          [b.x - pad, b.y - pad],
-          [b.x + b.width + pad, b.y - pad],
-          [b.x - pad, b.y + b.height + pad],
-          [b.x + b.width + pad, b.y + b.height + pad],
-        ];
-        for (const [cx, cy] of handles) {
-          ctx.fillRect(cx - hs / 2, cy - hs / 2, hs, hs);
+
+        if (
+          selectedIds.length === 1 &&
+          !sel.locked &&
+          sel.type !== "pen" &&
+          sel.type !== "marker" &&
+          sel.type !== "line" &&
+          sel.type !== "arrow"
+        ) {
+          const handles = getHandlePositions(b, pad);
+          ctx.fillStyle = "#ffffff";
+          ctx.strokeStyle = "#3b82f6";
+          ctx.lineWidth = 1.5 / zoom;
+          for (const pos of Object.values(handles)) {
+            ctx.fillRect(pos.x - hs / 2, pos.y - hs / 2, hs, hs);
+            ctx.strokeRect(pos.x - hs / 2, pos.y - hs / 2, hs, hs);
+          }
         }
         ctx.restore();
       }
     }
 
+    // Active marquee box selection
+    if (marqueeRef.current) {
+      const m = marqueeRef.current;
+      ctx.save();
+      ctx.fillStyle = "rgba(59, 130, 246, 0.12)";
+      ctx.strokeStyle = "#3b82f6";
+      ctx.lineWidth = 1 / zoom;
+      ctx.setLineDash([4 / zoom, 3 / zoom]);
+      ctx.fillRect(m.x, m.y, m.width, m.height);
+      ctx.strokeRect(m.x, m.y, m.width, m.height);
+      ctx.restore();
+    }
+
     ctx.restore();
-  }, [canvasBg, elements, gridColor, gridStyle, offset.x, offset.y, selectedId, zoom]);
+  }, [canvasBg, elements, gridColor, gridStyle, offset.x, offset.y, selectedIds, zoom]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -412,7 +543,69 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     });
   }, [elements, gridStyle, offset, schedulePersist, zoom]);
 
-  // Keyboard tool shortcuts
+  const swapColors = useCallback(() => {
+    const prevStroke = stroke;
+    const prevFill = fill;
+    setStroke(prevFill === "transparent" ? defaultStroke : prevFill);
+    setFill(prevStroke);
+  }, [defaultStroke, fill, stroke]);
+
+  const resetColors = useCallback(() => {
+    setStroke(defaultStroke);
+    setFill("transparent");
+  }, [defaultStroke]);
+
+  const openImagePicker = () => {
+    fileInputRef.current?.click();
+  };
+
+  const handleImageFilePicked = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === "string" ? reader.result : null;
+      if (!dataUrl) return;
+      const img = new Image();
+      img.onload = () => {
+        imageCacheRef.current.set(dataUrl, img);
+        const maxW = 360;
+        const ratio = img.naturalWidth > 0 ? img.naturalHeight / img.naturalWidth : 0.75;
+        const w = Math.min(maxW, Math.max(80, img.naturalWidth || 240));
+        const h = Math.max(60, Math.round(w * ratio));
+        const id = createElementId();
+        const el: CanvasElement = {
+          id,
+          name: file.name,
+          type: "image",
+          x: Math.round((120 - offset.x) / zoom),
+          y: Math.round((80 - offset.y) / zoom),
+          width: w,
+          height: h,
+          stroke: "#3b82f6",
+          fill: "transparent",
+          strokeWidth: 1,
+          opacity: 1,
+          imageDataUrl: dataUrl,
+        };
+        commitElements((prev) => [...prev, el]);
+        setSelectedIds([id]);
+        setTool("select");
+      };
+      img.src = dataUrl;
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const selectTool = (next: CanvasTool) => {
+    if (next === "image") {
+      openImagePicker();
+      return;
+    }
+    setTool(next);
+  };
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -424,50 +617,65 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
         else handleUndo();
         return;
       }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d" && selectedId) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d" && selectedIds.length > 0) {
         e.preventDefault();
-        const found = elements.find((el) => el.id === selectedId);
-        if (found) {
-          const dup = duplicateElement(found);
-          commitElements((prev) => [...prev, dup]);
-          setSelectedId(dup.id);
-        }
+        const chosen = elements.filter((el) => selectedIds.includes(el.id));
+        const clones = chosen.map((el) => duplicateElement(el));
+        commitElements((prev) => [...prev, ...clones]);
+        setSelectedIds(clones.map((c) => c.id));
         return;
       }
-      if ((e.key === "Delete" || e.key === "Backspace") && selectedId) {
+      if ((e.key === "Delete" || e.key === "Backspace") && selectedIds.length > 0) {
         e.preventDefault();
-        commitElements((prev) => prev.filter((el) => el.id !== selectedId));
-        setSelectedId(null);
+        const set = new Set(selectedIds);
+        commitElements((prev) => prev.filter((el) => !(set.has(el.id) && !el.locked)));
+        setSelectedIds([]);
         return;
       }
 
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       const key = e.key.toLowerCase();
+      if (key === "x") {
+        swapColors();
+        return;
+      }
+      if (key === "d") {
+        resetColors();
+        return;
+      }
+      if (key === "g") {
+        openImagePicker();
+        return;
+      }
       const map: Record<string, CanvasTool> = {
         v: "select",
+        m: "marquee",
         h: "pan",
+        z: "zoom",
+        i: "eyedropper",
+        b: "pen",
         p: "pen",
-        m: "marker",
+        k: "marker",
+        e: "eraser",
         l: "line",
         a: "arrow",
         r: "rect",
+        u: "round-rect",
         o: "ellipse",
+        n: "diamond",
         s: "sticky",
         t: "text",
-        e: "eraser",
       };
-      if (!e.ctrlKey && !e.metaKey && !e.altKey && map[key]) {
-        setTool(map[key]!);
-      }
+      if (map[key]) setTool(map[key]!);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [commitElements, elements, handleRedo, handleUndo, selectedId]);
+  }, [commitElements, elements, handleRedo, handleUndo, resetColors, selectedIds, swapColors]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (editingText) return;
     e.currentTarget.setPointerCapture(e.pointerId);
 
-    // Middle mouse or Pan tool pans the canvas
     if (e.button === 1 || tool === "pan") {
       panStartRef.current = { x: e.clientX, y: e.clientY, origX: offset.x, origY: offset.y };
       return;
@@ -476,22 +684,72 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
 
     const pt = toWorld(e.clientX, e.clientY);
 
-    if (tool === "select") {
+    if (tool === "zoom") {
+      const factor = e.altKey ? 0.8 : 1.25;
+      setZoom((z) => Math.max(0.25, Math.min(4, Number((z * factor).toFixed(2)))));
+      return;
+    }
+
+    if (tool === "eyedropper") {
       for (let i = elements.length - 1; i >= 0; i -= 1) {
         const el = elements[i]!;
         if (hitTestElement(el, pt)) {
-          setSelectedId(el.id);
-          dragStartRef.current = { id: el.id, x: pt.x, y: pt.y, base: el };
+          setStroke(el.stroke);
+          setTool("pen");
           return;
         }
       }
-      setSelectedId(null);
+      return;
+    }
+
+    if (tool === "marquee") {
+      marqueeRef.current = { x: pt.x, y: pt.y, width: 0, height: 0 };
+      redraw();
+      return;
+    }
+
+    if (tool === "select") {
+      // Check resize handles first on single selected unlocked object
+      if (selectedElement && !selectedElement.locked) {
+        const handle = hitTestResizeHandle(selectedElement, pt, zoom);
+        if (handle) {
+          resizeRef.current = {
+            id: selectedElement.id,
+            handle,
+            startX: pt.x,
+            startY: pt.y,
+            base: selectedElement,
+          };
+          return;
+        }
+      }
+
+      for (let i = elements.length - 1; i >= 0; i -= 1) {
+        const el = elements[i]!;
+        if (hitTestElement(el, pt)) {
+          if (e.shiftKey) {
+            setSelectedIds((prev) =>
+              prev.includes(el.id) ? prev.filter((id) => id !== el.id) : [...prev, el.id],
+            );
+            return;
+          }
+          const nextSelection = selectedIds.includes(el.id) ? selectedIds : [el.id];
+          setSelectedIds(nextSelection);
+          if (!el.locked) {
+            dragGroupRef.current = { x: pt.x, y: pt.y, snapshot: elements };
+          }
+          return;
+        }
+      }
+      setSelectedIds([]);
       return;
     }
 
     if (tool === "eraser") {
       isDrawingRef.current = true;
-      commitElements((prev) => prev.filter((el) => !hitTestElement(el, pt, 12)));
+      commitElements((prev) =>
+        prev.filter((el) => el.locked || !hitTestElement(el, pt, 12)),
+      );
       return;
     }
 
@@ -499,6 +757,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
       const id = createElementId();
       const textEl: CanvasElement = {
         id,
+        name: defaultLayerLabel("text", elements.length + 1),
         type: "text",
         x: pt.x,
         y: pt.y,
@@ -511,7 +770,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
         text: "",
       };
       commitElements((prev) => [...prev, textEl]);
-      setSelectedId(id);
+      setSelectedIds([id]);
       setEditingText({ id, x: pt.x, y: pt.y, value: "" });
       setTool("select");
       return;
@@ -521,6 +780,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
       const id = createElementId();
       const noteEl: CanvasElement = {
         id,
+        name: defaultLayerLabel("sticky", elements.length + 1),
         type: "sticky",
         x: pt.x,
         y: pt.y,
@@ -533,7 +793,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
         text: "",
       };
       commitElements((prev) => [...prev, noteEl]);
-      setSelectedId(id);
+      setSelectedIds([id]);
       setEditingText({ id, x: pt.x + 12, y: pt.y + 12, value: "" });
       setTool("select");
       return;
@@ -541,9 +801,11 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
 
     isDrawingRef.current = true;
     const isMarker = tool === "marker";
+    const drawType = tool as CanvasElement["type"];
     activeElementRef.current = {
       id: createElementId(),
-      type: tool,
+      name: defaultLayerLabel(drawType, elements.length + 1),
+      type: drawType,
       x: pt.x,
       y: pt.y,
       width: 0,
@@ -552,32 +814,62 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
       fill,
       strokeWidth: isMarker ? Math.max(10, strokeWidth * 3.5) : strokeWidth,
       opacity: isMarker ? Math.min(0.38, opacity) : opacity,
-      points: tool === "pen" || tool === "marker" ? [pt] : undefined,
+      points: drawType === "pen" || drawType === "marker" ? [pt] : undefined,
     };
     redraw();
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (panStartRef.current) {
-      const dx = e.clientX - panStartRef.current.x;
-      const dy = e.clientY - panStartRef.current.y;
-      setOffset({ x: panStartRef.current.origX + dx, y: panStartRef.current.origY + dy });
+      setOffset({
+        x: panStartRef.current.origX + (e.clientX - panStartRef.current.x),
+        y: panStartRef.current.origY + (e.clientY - panStartRef.current.y),
+      });
       return;
     }
 
     const pt = toWorld(e.clientX, e.clientY);
 
-    if (dragStartRef.current) {
-      const { id, x, y, base } = dragStartRef.current;
-      const moved = moveElement(base, pt.x - x, pt.y - y);
-      setElements((prev) => prev.map((el) => (el.id === id ? moved : el)));
+    if (resizeRef.current) {
+      const r = resizeRef.current;
+      const resized = resizeElementFromHandle(r.base, r.handle, pt.x - r.startX, pt.y - r.startY);
+      setElements((prev) => prev.map((el) => (el.id === r.id ? resized : el)));
       return;
+    }
+
+    if (marqueeRef.current) {
+      marqueeRef.current = {
+        ...marqueeRef.current,
+        width: pt.x - marqueeRef.current.x,
+        height: pt.y - marqueeRef.current.y,
+      };
+      redraw();
+      return;
+    }
+
+    if (dragGroupRef.current) {
+      const { x, y, snapshot } = dragGroupRef.current;
+      const dx = pt.x - x;
+      const dy = pt.y - y;
+      const selSet = new Set(selectedIds);
+      setElements(
+        snapshot.map((el) => (selSet.has(el.id) && !el.locked ? moveElement(el, dx, dy) : el)),
+      );
+      return;
+    }
+
+    // Dynamic hover cursor for resize handles in Select mode
+    if (tool === "select" && selectedElement && !selectedElement.locked && !isDrawingRef.current) {
+      const handle = hitTestResizeHandle(selectedElement, pt, zoom);
+      setHoverCursor(handle ? HANDLE_CURSORS[handle] : null);
+    } else if (hoverCursor) {
+      setHoverCursor(null);
     }
 
     if (!isDrawingRef.current) return;
 
     if (tool === "eraser") {
-      setElements((prev) => prev.filter((el) => !hitTestElement(el, pt, 12)));
+      setElements((prev) => prev.filter((el) => el.locked || !hitTestElement(el, pt, 12)));
       return;
     }
 
@@ -599,12 +891,27 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
       return;
     }
 
-    if (dragStartRef.current) {
-      const finalId = dragStartRef.current.id;
-      dragStartRef.current = null;
+    if (resizeRef.current) {
+      resizeRef.current = null;
       setUndoStack((stack) => [...stack.slice(-49), elements]);
       schedulePersist(elements, gridStyle, zoom, offset);
-      setSelectedId(finalId);
+      return;
+    }
+
+    if (marqueeRef.current) {
+      const ids = elementsInMarquee(elements, marqueeRef.current);
+      marqueeRef.current = null;
+      setSelectedIds(ids);
+      setTool("select");
+      redraw();
+      return;
+    }
+
+    if (dragGroupRef.current) {
+      const prevSnap = dragGroupRef.current.snapshot;
+      dragGroupRef.current = null;
+      setUndoStack((stack) => [...stack.slice(-49), prevSnap]);
+      schedulePersist(elements, gridStyle, zoom, offset);
       return;
     }
 
@@ -622,8 +929,8 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     const pt = toWorld(e.clientX, e.clientY);
     for (let i = elements.length - 1; i >= 0; i -= 1) {
       const el = elements[i]!;
-      if ((el.type === "text" || el.type === "sticky") && hitTestElement(el, pt)) {
-        setSelectedId(el.id);
+      if (!el.locked && (el.type === "text" || el.type === "sticky") && hitTestElement(el, pt)) {
+        setSelectedIds([el.id]);
         setEditingText({
           id: el.id,
           x: el.type === "sticky" ? el.x + 12 : el.x,
@@ -678,29 +985,72 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     a.click();
   };
 
-  const selectedElement = selectedId ? elements.find((el) => el.id === selectedId) ?? null : null;
+  const updateElementById = (id: string, patch: Partial<CanvasElement>) => {
+    commitElements((prev) => prev.map((el) => (el.id === id ? { ...el, ...patch } : el)));
+  };
 
-  const updateSelected = (patch: Partial<CanvasElement>) => {
-    if (!selectedId) return;
-    commitElements((prev) =>
-      prev.map((el) => (el.id === selectedId ? { ...el, ...patch } : el)),
-    );
+  const reorderLayer = (id: string, direction: "up" | "down") => {
+    commitElements((prev) => {
+      const idx = prev.findIndex((el) => el.id === id);
+      if (idx === -1) return prev;
+      const swapIdx = direction === "up" ? idx + 1 : idx - 1;
+      if (swapIdx < 0 || swapIdx >= prev.length) return prev;
+      const next = [...prev];
+      const temp = next[idx]!;
+      next[idx] = next[swapIdx]!;
+      next[swapIdx] = temp;
+      return next;
+    });
   };
 
   const cursorStyle =
-    tool === "pan"
+    hoverCursor ??
+    (tool === "pan"
       ? "grab"
-      : tool === "select"
-        ? "default"
-        : tool === "eraser"
-          ? "cell"
-          : tool === "text"
-            ? "text"
-            : "crosshair";
+      : tool === "zoom"
+        ? "zoom-in"
+        : tool === "select"
+          ? "default"
+          : tool === "eraser"
+            ? "cell"
+            : tool === "text"
+              ? "text"
+              : "crosshair");
 
   return (
     <div className="flex h-full w-full min-h-0 flex-col">
-      {/* Studio mini action bar */}
+      {/* Hidden native inputs for FG/BG wells and image placement */}
+      <input
+        ref={fgInputRef}
+        type="color"
+        aria-label="Foreground stroke color"
+        className="hidden"
+        value={stroke}
+        onChange={(e) => {
+          setStroke(e.target.value);
+          if (selectedElement) updateElementById(selectedElement.id, { stroke: e.target.value });
+        }}
+      />
+      <input
+        ref={bgInputRef}
+        type="color"
+        aria-label="Background fill color"
+        className="hidden"
+        value={fill === "transparent" ? "#3b82f6" : fill}
+        onChange={(e) => {
+          setFill(e.target.value);
+          if (selectedElement) updateElementById(selectedElement.id, { fill: e.target.value });
+        }}
+      />
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/svg+xml"
+        className="hidden"
+        onChange={handleImageFilePicked}
+      />
+
+      {/* Top Studio Options Bar (like Photoshop's Tool Options Strip) */}
       <div
         className="flex h-10 shrink-0 items-center justify-between gap-2 border-b px-3"
         style={{
@@ -708,7 +1058,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
           borderColor: "var(--border-subtle)",
         }}
       >
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             disabled={undoStack.length === 0}
@@ -731,14 +1081,18 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
             <RotateCw size={13} strokeWidth={1.5} />
             <span>Redo</span>
           </button>
-          <span className="mx-1.5 h-4 w-px" style={{ backgroundColor: "var(--border-subtle)" }} />
+          <span className="mx-1 h-4 w-px" style={{ backgroundColor: "var(--border-subtle)" }} />
+          <span className="px-1 text-[11px] font-medium capitalize" style={{ color: "var(--text-muted)" }}>
+            Tool: {tool.replace("-", " ")}
+          </span>
+          <span className="mx-1 h-4 w-px" style={{ backgroundColor: "var(--border-subtle)" }} />
           <button
             type="button"
             onClick={() => {
               commitElements(() => []);
-              setSelectedId(null);
+              setSelectedIds([]);
             }}
-            title="Clear page"
+            title="Clear canvas"
             className="flex h-7 items-center gap-1 rounded-md px-2 text-[12px]"
             style={{ color: "var(--text-secondary)" }}
           >
@@ -748,7 +1102,6 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
         </div>
 
         <div className="flex items-center gap-1.5">
-          {/* Grid switcher */}
           <div
             className="flex rounded-md border p-0.5 text-[11px]"
             style={{ borderColor: "var(--border-subtle)", backgroundColor: "var(--bg-elevated)" }}
@@ -777,7 +1130,6 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
             onClick={() => setZoom((z) => Math.max(0.25, Number((z - 0.15).toFixed(2))))}
             className="flex h-7 w-7 items-center justify-center rounded-md border"
             style={{ borderColor: "var(--border-subtle)", color: "var(--text-secondary)" }}
-            title="Zoom out"
           >
             <Minus size={12} strokeWidth={1.5} />
           </button>
@@ -787,7 +1139,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
               setZoom(1);
               setOffset({ x: 0, y: 0 });
             }}
-            title="Reset view"
+            title="Reset zoom & pan"
             className="h-7 min-w-[46px] rounded-md px-1.5 text-[11px] tabular-nums"
             style={{ color: "var(--text-secondary)" }}
           >
@@ -798,7 +1150,6 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
             onClick={() => setZoom((z) => Math.min(4, Number((z + 0.15).toFixed(2))))}
             className="flex h-7 w-7 items-center justify-center rounded-md border"
             style={{ borderColor: "var(--border-subtle)", color: "var(--text-secondary)" }}
-            title="Zoom in"
           >
             <Plus size={12} strokeWidth={1.5} />
           </button>
@@ -834,7 +1185,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
           <button
             type="button"
             onClick={() => setShowInspector((s) => !s)}
-            title="Toggle inspector"
+            title="Toggle right dock"
             className="flex h-7 w-7 items-center justify-center rounded-md border"
             style={{
               borderColor: showInspector ? "var(--accent)" : "var(--border-subtle)",
@@ -847,41 +1198,136 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
         </div>
       </div>
 
-      {/* Main 3-column drafting layout */}
+      {/* Main 3-column Photoshop-style workspace */}
       <div className="flex min-h-0 flex-1">
-        {/* Left vertical tool rail */}
+        {/* Left Photoshop Toolbox */}
         <aside
           aria-label="Drawing tools"
-          className="flex w-[52px] shrink-0 flex-col items-center gap-1 border-r py-2.5"
+          className="flex shrink-0 flex-col items-center justify-between border-r py-2"
           style={{
+            width: doubleCol ? 82 : 46,
             backgroundColor: "var(--bg-sidebar)",
             borderColor: "var(--border-subtle)",
           }}
         >
-          {TOOL_RAIL.map((item) => {
-            const Icon = item.icon;
-            const active = tool === item.id;
-            return (
+          <div className="flex w-full flex-col items-center overflow-y-auto px-1.5">
+            {/* Collapse / 2-column toggle */}
+            <button
+              type="button"
+              onClick={() => setDoubleCol((d) => !d)}
+              title={doubleCol ? "Single-column toolbox" : "Double-column toolbox"}
+              className="mb-2 flex h-5 w-full items-center justify-end rounded px-1"
+              style={{ color: "var(--text-muted)" }}
+            >
+              {doubleCol ? (
+                <ChevronsLeft size={13} strokeWidth={1.5} />
+              ) : (
+                <ChevronsRight size={13} strokeWidth={1.5} />
+              )}
+            </button>
+
+            {TOOL_GROUPS.map((group, gIdx) => (
+              <React.Fragment key={gIdx}>
+                {gIdx > 0 ? (
+                  <div
+                    className="my-2 h-px w-full"
+                    style={{ backgroundColor: "var(--border-subtle)" }}
+                  />
+                ) : null}
+                <div
+                  className={
+                    doubleCol
+                      ? "grid w-full grid-cols-2 gap-1"
+                      : "flex w-full flex-col items-center gap-1"
+                  }
+                >
+                  {group.map((item) => {
+                    const Icon = item.icon;
+                    const active = tool === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        title={`${item.label} (${item.shortcut})`}
+                        aria-label={item.label}
+                        onClick={() => selectTool(item.id)}
+                        className="relative flex h-8 w-8 items-center justify-center rounded-md transition-colors"
+                        style={{
+                          backgroundColor: active ? "var(--accent-soft)" : "transparent",
+                          color: active ? "var(--accent-text)" : "var(--text-secondary)",
+                          border: active ? "1px solid var(--accent)" : "1px solid transparent",
+                        }}
+                      >
+                        <Icon
+                          size={15}
+                          strokeWidth={item.id === "round-rect" ? 2.1 : 1.5}
+                        />
+                        {item.id === "round-rect" ? (
+                          <span
+                            className="pointer-events-none absolute right-0.5 bottom-0.5 h-1 w-1 rounded-full"
+                            style={{ backgroundColor: "currentColor" }}
+                          />
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              </React.Fragment>
+            ))}
+          </div>
+
+          {/* Photoshop signature Foreground / Background Color Wells */}
+          <div
+            className="mt-2 flex w-full flex-col items-center gap-1.5 border-t pt-2.5"
+            style={{ borderColor: "var(--border-subtle)" }}
+          >
+            <div className="relative h-10 w-10">
+              {/* Background / Fill swatch */}
               <button
-                key={item.id}
                 type="button"
-                title={`${item.label} (${item.shortcut})`}
-                aria-label={item.label}
-                onClick={() => setTool(item.id)}
-                className="flex h-9 w-9 items-center justify-center rounded-lg transition-colors"
+                title="Background / Fill color"
+                onClick={() => bgInputRef.current?.click()}
+                className="absolute right-0 bottom-0 h-6 w-6 rounded border"
                 style={{
-                  backgroundColor: active ? "var(--accent-soft)" : "transparent",
-                  color: active ? "var(--accent-text)" : "var(--text-secondary)",
-                  border: active ? "1px solid var(--accent)" : "1px solid transparent",
+                  backgroundColor: fill === "transparent" ? "var(--bg-elevated)" : fill,
+                  borderColor: "var(--border-strong)",
                 }}
+              />
+              {/* Foreground / Stroke swatch */}
+              <button
+                type="button"
+                title="Foreground / Stroke color"
+                onClick={() => fgInputRef.current?.click()}
+                className="absolute top-0 left-0 h-6 w-6 rounded border"
+                style={{
+                  backgroundColor: stroke,
+                  borderColor: "var(--text-primary)",
+                }}
+              />
+              {/* Swap button */}
+              <button
+                type="button"
+                title="Swap colors (X)"
+                onClick={swapColors}
+                className="absolute top-0 right-0 flex h-3.5 w-3.5 items-center justify-center rounded"
+                style={{ color: "var(--text-muted)" }}
               >
-                <Icon size={16} strokeWidth={1.5} />
+                <ArrowLeftRight size={10} strokeWidth={1.75} />
               </button>
-            );
-          })}
+            </div>
+            <button
+              type="button"
+              onClick={resetColors}
+              title="Reset colors (D)"
+              className="text-[10px]"
+              style={{ color: "var(--text-muted)" }}
+            >
+              Reset
+            </button>
+          </div>
         </aside>
 
-        {/* Infinite drafting canvas */}
+        {/* Infinite canvas viewport */}
         <div className="relative min-w-0 flex-1 overflow-hidden">
           <canvas
             ref={canvasRef}
@@ -900,7 +1346,6 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
             }}
           />
 
-          {/* Inline text editor overlay */}
           {editingText ? (
             <textarea
               autoFocus
@@ -931,214 +1376,456 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
           ) : null}
         </div>
 
-        {/* Right contextual properties inspector */}
+        {/* Right Photoshop-style Dock: Properties | Layers */}
         {showInspector ? (
           <aside
-            className="flex w-56 shrink-0 flex-col gap-5 overflow-y-auto border-l p-4"
+            className="flex w-60 shrink-0 flex-col border-l"
             style={{
               backgroundColor: "var(--bg-sidebar)",
               borderColor: "var(--border-subtle)",
             }}
           >
-            <div>
-              <div className="mb-2 text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
-                Stroke color
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {STROKE_PALETTE.map((swatch) => {
-                  const active = (selectedElement?.stroke ?? stroke) === swatch;
-                  return (
-                    <button
-                      key={swatch}
-                      type="button"
-                      onClick={() => {
-                        setStroke(swatch);
-                        if (selectedElement) updateSelected({ stroke: swatch });
-                      }}
-                      className="flex h-6 w-6 items-center justify-center rounded-md border"
-                      style={{
-                        borderColor: active ? "var(--accent)" : "var(--border-subtle)",
-                      }}
-                    >
-                      <span className="h-4 w-4 rounded-sm" style={{ backgroundColor: swatch }} />
-                    </button>
-                  );
-                })}
-                <input
-                  type="color"
-                  aria-label="Custom stroke color"
-                  value={selectedElement?.stroke ?? stroke}
-                  onChange={(e) => {
-                    setStroke(e.target.value);
-                    if (selectedElement) updateSelected({ stroke: e.target.value });
-                  }}
-                  className="h-6 w-6 cursor-pointer rounded-md border bg-transparent p-0"
-                  style={{ borderColor: "var(--border-subtle)" }}
-                />
-              </div>
-            </div>
-
-            <div>
-              <div className="mb-2 text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
-                Fill
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {FILL_PALETTE.map((swatch) => {
-                  const active = (selectedElement?.fill ?? fill) === swatch;
-                  return (
-                    <button
-                      key={swatch}
-                      type="button"
-                      onClick={() => {
-                        setFill(swatch);
-                        if (selectedElement) updateSelected({ fill: swatch });
-                      }}
-                      title={swatch === "transparent" ? "No fill" : swatch}
-                      className="flex h-6 w-6 items-center justify-center rounded-md border"
-                      style={{
-                        borderColor: active ? "var(--accent)" : "var(--border-subtle)",
-                        backgroundColor:
-                          swatch === "transparent" ? "transparent" : swatch,
-                      }}
-                    >
-                      {swatch === "transparent" ? (
-                        <span className="h-px w-4 -rotate-45" style={{ backgroundColor: "var(--status-danger)" }} />
-                      ) : null}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div>
-              <div className="mb-2 text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
-                Stroke width
-              </div>
-              <div className="flex gap-1">
-                {WIDTH_OPTIONS.map((w) => {
-                  const active = (selectedElement?.strokeWidth ?? strokeWidth) === w;
-                  return (
-                    <button
-                      key={w}
-                      type="button"
-                      onClick={() => {
-                        setStrokeWidth(w);
-                        if (selectedElement) updateSelected({ strokeWidth: w });
-                      }}
-                      className="flex h-7 flex-1 items-center justify-center rounded-md border text-[11px] tabular-nums"
-                      style={{
-                        borderColor: active ? "var(--accent)" : "var(--border-subtle)",
-                        backgroundColor: active ? "var(--accent-soft)" : "var(--bg-surface)",
-                        color: active ? "var(--accent-text)" : "var(--text-secondary)",
-                      }}
-                    >
-                      {w}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div>
-              <div className="mb-2 flex items-center justify-between text-[11px]">
-                <span className="font-medium" style={{ color: "var(--text-muted)" }}>
-                  Opacity
-                </span>
-                <span className="tabular-nums" style={{ color: "var(--text-secondary)" }}>
-                  {Math.round((selectedElement?.opacity ?? opacity) * 100)}%
-                </span>
-              </div>
-              <input
-                type="range"
-                min={0.1}
-                max={1}
-                step={0.05}
-                value={selectedElement?.opacity ?? opacity}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  setOpacity(val);
-                  if (selectedElement) updateSelected({ opacity: val });
-                }}
-                className="w-full accent-[#3b82f6]"
-              />
-            </div>
-
-            {selectedElement ? (
-              <div
-                className="flex flex-col gap-2 border-t pt-4"
-                style={{ borderColor: "var(--border-subtle)" }}
-              >
-                <div className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
-                  Selection ({selectedElement.type})
-                </div>
-                <div className="grid grid-cols-2 gap-2 text-[11px] tabular-nums" style={{ color: "var(--text-secondary)" }}>
-                  <span>X: {Math.round(selectedElement.x)}</span>
-                  <span>Y: {Math.round(selectedElement.y)}</span>
-                  <span>W: {Math.round(Math.abs(selectedElement.width))}</span>
-                  <span>H: {Math.round(Math.abs(selectedElement.height))}</span>
-                </div>
-                <div className="mt-1 grid grid-cols-2 gap-1.5">
+            {/* Panel tabs */}
+            <div
+              className="flex h-9 shrink-0 border-b"
+              style={{ borderColor: "var(--border-subtle)" }}
+            >
+              {(["properties", "layers"] as const).map((tab) => {
+                const active = rightTab === tab;
+                return (
                   <button
+                    key={tab}
                     type="button"
-                    onClick={() => {
-                      const dup = duplicateElement(selectedElement);
-                      commitElements((prev) => [...prev, dup]);
-                      setSelectedId(dup.id);
+                    onClick={() => setRightTab(tab)}
+                    className="flex-1 text-[12px] font-medium capitalize transition-colors"
+                    style={{
+                      color: active ? "var(--text-primary)" : "var(--text-muted)",
+                      borderBottom: active ? "2px solid var(--accent)" : "2px solid transparent",
+                      backgroundColor: active ? "var(--bg-surface)" : "transparent",
                     }}
-                    className="flex h-7 items-center justify-center gap-1 rounded-md border text-[11px]"
-                    style={{ borderColor: "var(--border-subtle)", color: "var(--text-secondary)" }}
                   >
-                    <Copy size={12} strokeWidth={1.5} />
-                    <span>Duplicate</span>
+                    {tab === "layers" ? `Layers (${elements.length})` : "Properties"}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      commitElements((prev) => prev.filter((el) => el.id !== selectedElement.id));
-                      setSelectedId(null);
-                    }}
-                    className="flex h-7 items-center justify-center gap-1 rounded-md border text-[11px]"
-                    style={{ borderColor: "var(--border-subtle)", color: "var(--status-danger)" }}
-                  >
-                    <Trash2 size={12} strokeWidth={1.5} />
-                    <span>Delete</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      commitElements((prev) => [
-                        ...prev.filter((el) => el.id !== selectedElement.id),
-                        selectedElement,
-                      ])
-                    }
-                    className="flex h-7 items-center justify-center gap-1 rounded-md border text-[11px]"
-                    style={{ borderColor: "var(--border-subtle)", color: "var(--text-secondary)" }}
-                  >
-                    <ArrowUpToLine size={12} strokeWidth={1.5} />
-                    <span>Front</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      commitElements((prev) => [
-                        selectedElement,
-                        ...prev.filter((el) => el.id !== selectedElement.id),
-                      ])
-                    }
-                    className="flex h-7 items-center justify-center gap-1 rounded-md border text-[11px]"
-                    style={{ borderColor: "var(--border-subtle)", color: "var(--text-secondary)" }}
-                  >
-                    <ArrowDownToLine size={12} strokeWidth={1.5} />
-                    <span>Back</span>
-                  </button>
+                );
+              })}
+            </div>
+
+            {rightTab === "properties" ? (
+              <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-4">
+                <div>
+                  <div className="mb-2 text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
+                    Stroke color
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {STROKE_PALETTE.map((swatch) => (
+                      <button
+                        key={swatch}
+                        type="button"
+                        onClick={() => {
+                          setStroke(swatch);
+                          if (selectedElement) updateElementById(selectedElement.id, { stroke: swatch });
+                        }}
+                        className="flex h-6 w-6 items-center justify-center rounded-md border"
+                        style={{
+                          borderColor:
+                            (selectedElement?.stroke ?? stroke) === swatch
+                              ? "var(--accent)"
+                              : "var(--border-subtle)",
+                        }}
+                      >
+                        <span className="h-4 w-4 rounded-sm" style={{ backgroundColor: swatch }} />
+                      </button>
+                    ))}
+                  </div>
                 </div>
+
+                <div>
+                  <div className="mb-2 text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
+                    Fill
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {FILL_PALETTE.map((swatch) => (
+                      <button
+                        key={swatch}
+                        type="button"
+                        onClick={() => {
+                          setFill(swatch);
+                          if (selectedElement) updateElementById(selectedElement.id, { fill: swatch });
+                        }}
+                        className="flex h-6 w-6 items-center justify-center rounded-md border"
+                        style={{
+                          borderColor:
+                            (selectedElement?.fill ?? fill) === swatch
+                              ? "var(--accent)"
+                              : "var(--border-subtle)",
+                          backgroundColor: swatch === "transparent" ? "transparent" : swatch,
+                        }}
+                      >
+                        {swatch === "transparent" ? (
+                          <span
+                            className="h-px w-4 -rotate-45"
+                            style={{ backgroundColor: "var(--status-danger)" }}
+                          />
+                        ) : null}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="mb-2 text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
+                    Stroke width
+                  </div>
+                  <div className="flex gap-1">
+                    {WIDTH_OPTIONS.map((w) => {
+                      const active = (selectedElement?.strokeWidth ?? strokeWidth) === w;
+                      return (
+                        <button
+                          key={w}
+                          type="button"
+                          onClick={() => {
+                            setStrokeWidth(w);
+                            if (selectedElement) updateElementById(selectedElement.id, { strokeWidth: w });
+                          }}
+                          className="flex h-7 flex-1 items-center justify-center rounded-md border text-[11px] tabular-nums"
+                          style={{
+                            borderColor: active ? "var(--accent)" : "var(--border-subtle)",
+                            backgroundColor: active ? "var(--accent-soft)" : "var(--bg-surface)",
+                            color: active ? "var(--accent-text)" : "var(--text-secondary)",
+                          }}
+                        >
+                          {w}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="mb-2 flex items-center justify-between text-[11px]">
+                    <span className="font-medium" style={{ color: "var(--text-muted)" }}>
+                      Opacity
+                    </span>
+                    <span className="tabular-nums" style={{ color: "var(--text-secondary)" }}>
+                      {Math.round((selectedElement?.opacity ?? opacity) * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.1}
+                    max={1}
+                    step={0.05}
+                    value={selectedElement?.opacity ?? opacity}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setOpacity(val);
+                      if (selectedElement) updateElementById(selectedElement.id, { opacity: val });
+                    }}
+                    className="w-full accent-[#3b82f6]"
+                  />
+                </div>
+
+                {selectedElement ? (
+                  <div
+                    className="flex flex-col gap-2 border-t pt-4"
+                    style={{ borderColor: "var(--border-subtle)" }}
+                  >
+                    <div className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
+                      Transform
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-[11px] tabular-nums">
+                      {(["x", "y", "width", "height"] as const).map((field) => (
+                        <label key={field} className="flex items-center gap-1.5">
+                          <span className="w-3 uppercase" style={{ color: "var(--text-muted)" }}>
+                            {field[0]}
+                          </span>
+                          <input
+                            type="number"
+                            value={Math.round(selectedElement[field])}
+                            onChange={(e) =>
+                              updateElementById(selectedElement.id, {
+                                [field]: Number(e.target.value) || 0,
+                              })
+                            }
+                            className="h-6 w-full rounded border px-1.5 text-[11px] focus:outline-none"
+                            style={{
+                              backgroundColor: "var(--bg-surface)",
+                              borderColor: "var(--border-subtle)",
+                              color: "var(--text-primary)",
+                            }}
+                          />
+                        </label>
+                      ))}
+                    </div>
+                    <div className="mt-1 grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const dup = duplicateElement(selectedElement);
+                          commitElements((prev) => [...prev, dup]);
+                          setSelectedIds([dup.id]);
+                        }}
+                        className="flex h-7 items-center justify-center gap-1 rounded-md border text-[11px]"
+                        style={{ borderColor: "var(--border-subtle)", color: "var(--text-secondary)" }}
+                      >
+                        <Copy size={12} strokeWidth={1.5} />
+                        <span>Duplicate</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          commitElements((prev) => prev.filter((el) => el.id !== selectedElement.id));
+                          setSelectedIds([]);
+                        }}
+                        className="flex h-7 items-center justify-center gap-1 rounded-md border text-[11px]"
+                        style={{ borderColor: "var(--border-subtle)", color: "var(--status-danger)" }}
+                      >
+                        <Trash2 size={12} strokeWidth={1.5} />
+                        <span>Delete</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          commitElements((prev) => [
+                            ...prev.filter((el) => el.id !== selectedElement.id),
+                            selectedElement,
+                          ])
+                        }
+                        className="flex h-7 items-center justify-center gap-1 rounded-md border text-[11px]"
+                        style={{ borderColor: "var(--border-subtle)", color: "var(--text-secondary)" }}
+                      >
+                        <ArrowUpToLine size={12} strokeWidth={1.5} />
+                        <span>Front</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          commitElements((prev) => [
+                            selectedElement,
+                            ...prev.filter((el) => el.id !== selectedElement.id),
+                          ])
+                        }
+                        className="flex h-7 items-center justify-center gap-1 rounded-md border text-[11px]"
+                        style={{ borderColor: "var(--border-subtle)", color: "var(--text-secondary)" }}
+                      >
+                        <ArrowDownToLine size={12} strokeWidth={1.5} />
+                        <span>Back</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : selectedIds.length > 1 ? (
+                  <div
+                    className="flex flex-col gap-2 border-t pt-4"
+                    style={{ borderColor: "var(--border-subtle)" }}
+                  >
+                    <div className="text-[12px] font-medium" style={{ color: "var(--text-primary)" }}>
+                      {selectedIds.length} objects selected
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const clones = elements
+                            .filter((el) => selectedIds.includes(el.id))
+                            .map((el) => duplicateElement(el));
+                          commitElements((prev) => [...prev, ...clones]);
+                          setSelectedIds(clones.map((c) => c.id));
+                        }}
+                        className="h-7 rounded-md border text-[11px]"
+                        style={{ borderColor: "var(--border-subtle)", color: "var(--text-secondary)" }}
+                      >
+                        Duplicate all
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const set = new Set(selectedIds);
+                          commitElements((prev) => prev.filter((el) => !set.has(el.id)));
+                          setSelectedIds([]);
+                        }}
+                        className="h-7 rounded-md border text-[11px]"
+                        style={{ borderColor: "var(--border-subtle)", color: "var(--status-danger)" }}
+                      >
+                        Delete all
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
               </div>
             ) : (
-              <div
-                className="border-t pt-4 text-[11px] tabular-nums"
-                style={{ borderColor: "var(--border-subtle)", color: "var(--text-muted)" }}
-              >
-                {elements.length} {elements.length === 1 ? "object" : "objects"} on page
+              /* Photoshop-style Layers Panel */
+              <div className="flex min-h-0 flex-1 flex-col">
+                <div className="flex-1 overflow-y-auto p-2">
+                  {elements.length === 0 ? (
+                    <div className="px-3 py-10 text-center text-[12px]" style={{ color: "var(--text-muted)" }}>
+                      No layers yet. Draw or add a shape to create your first layer.
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-1">
+                      {[...elements].reverse().map((el, revIdx) => {
+                        const isSelected = selectedIds.includes(el.id);
+                        const label = el.name || defaultLayerLabel(el.type, elements.length - revIdx);
+                        const isRenaming = renamingLayerId === el.id;
+
+                        return (
+                          <div
+                            key={el.id}
+                            onClick={() => setSelectedIds([el.id])}
+                            className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md border px-1.5 text-[12px]"
+                            style={{
+                              backgroundColor: isSelected ? "var(--accent-soft)" : "var(--bg-surface)",
+                              borderColor: isSelected ? "var(--accent)" : "var(--border-subtle)",
+                              opacity: el.visible === false ? 0.5 : 1,
+                            }}
+                          >
+                            <button
+                              type="button"
+                              title={el.visible === false ? "Show layer" : "Hide layer"}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                updateElementById(el.id, { visible: el.visible === false });
+                              }}
+                              style={{ color: "var(--text-secondary)" }}
+                            >
+                              {el.visible === false ? (
+                                <EyeOff size={13} strokeWidth={1.5} />
+                              ) : (
+                                <Eye size={13} strokeWidth={1.5} />
+                              )}
+                            </button>
+
+                            <span
+                              className="h-3 w-3 shrink-0 rounded-sm border"
+                              style={{
+                                backgroundColor: el.fill !== "transparent" ? el.fill : el.stroke,
+                                borderColor: "var(--border-strong)",
+                              }}
+                            />
+
+                            {isRenaming ? (
+                              <input
+                                autoFocus
+                                value={layerDraftName}
+                                onChange={(e) => setLayerDraftName(e.target.value)}
+                                onBlur={() => {
+                                  if (layerDraftName.trim()) {
+                                    updateElementById(el.id, { name: layerDraftName.trim() });
+                                  }
+                                  setRenamingLayerId(null);
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") {
+                                    if (layerDraftName.trim()) {
+                                      updateElementById(el.id, { name: layerDraftName.trim() });
+                                    }
+                                    setRenamingLayerId(null);
+                                  }
+                                  if (e.key === "Escape") setRenamingLayerId(null);
+                                }}
+                                className="min-w-0 flex-1 rounded border px-1 text-[11px] focus:outline-none"
+                                style={{
+                                  backgroundColor: "var(--bg-app)",
+                                  borderColor: "var(--accent)",
+                                  color: "var(--text-primary)",
+                                }}
+                              />
+                            ) : (
+                              <span
+                                onDoubleClick={(e) => {
+                                  e.stopPropagation();
+                                  setRenamingLayerId(el.id);
+                                  setLayerDraftName(label);
+                                }}
+                                className="min-w-0 flex-1 truncate text-[11px]"
+                                style={{ color: "var(--text-primary)" }}
+                                title="Double-click to rename layer"
+                              >
+                                {label}
+                              </span>
+                            )}
+
+                            <button
+                              type="button"
+                              title={el.locked ? "Unlock layer" : "Lock layer"}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                updateElementById(el.id, { locked: !el.locked });
+                              }}
+                              style={{
+                                color: el.locked ? "var(--status-warn)" : "var(--text-muted)",
+                              }}
+                            >
+                              {el.locked ? (
+                                <Lock size={12} strokeWidth={1.5} />
+                              ) : (
+                                <Unlock size={12} strokeWidth={1.5} />
+                              )}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Bottom layer footer actions */}
+                <div
+                  className="flex h-9 shrink-0 items-center justify-between border-t px-2"
+                  style={{ borderColor: "var(--border-subtle)" }}
+                >
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={!selectedElement}
+                      onClick={() => selectedElement && reorderLayer(selectedElement.id, "up")}
+                      title="Move layer up"
+                      className="flex h-6 w-6 items-center justify-center rounded disabled:opacity-35"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      <ArrowUp size={13} strokeWidth={1.5} />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!selectedElement}
+                      onClick={() => selectedElement && reorderLayer(selectedElement.id, "down")}
+                      title="Move layer down"
+                      className="flex h-6 w-6 items-center justify-center rounded disabled:opacity-35"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      <ArrowDown size={13} strokeWidth={1.5} />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!selectedElement}
+                      onClick={() => {
+                        if (!selectedElement) return;
+                        const dup = duplicateElement(selectedElement);
+                        commitElements((prev) => [...prev, dup]);
+                        setSelectedIds([dup.id]);
+                      }}
+                      title="Duplicate layer"
+                      className="flex h-6 w-6 items-center justify-center rounded disabled:opacity-35"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      <Copy size={12} strokeWidth={1.5} />
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={!selectedElement}
+                    onClick={() => {
+                      if (!selectedElement) return;
+                      commitElements((prev) => prev.filter((el) => el.id !== selectedElement.id));
+                      setSelectedIds([]);
+                    }}
+                    title="Delete selected layer"
+                    className="flex h-6 w-6 items-center justify-center rounded disabled:opacity-35"
+                    style={{ color: "var(--status-danger)" }}
+                  >
+                    <Trash2 size={13} strokeWidth={1.5} />
+                  </button>
+                </div>
               </div>
             )}
           </aside>
