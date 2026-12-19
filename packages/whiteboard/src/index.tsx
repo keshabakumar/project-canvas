@@ -265,13 +265,20 @@ function drawElement(
   } else if (el.type === "line" || el.type === "arrow") {
     const x2 = el.x + el.width;
     const y2 = el.y + el.height;
+    const hasCurve = el.type === "arrow" && el.controlOffset;
+    const cx = hasCurve ? el.x + el.controlOffset!.x : el.x;
+    const cy = hasCurve ? el.y + el.controlOffset!.y : el.y;
     ctx.beginPath();
     ctx.moveTo(el.x, el.y);
-    ctx.lineTo(x2, y2);
+    if (hasCurve) {
+      ctx.quadraticCurveTo(cx, cy, x2, y2);
+    } else {
+      ctx.lineTo(x2, y2);
+    }
     ctx.stroke();
     if (el.type === "arrow") {
-      const angle = Math.atan2(y2 - el.y, x2 - el.x);
-      const head = Math.max(11, el.strokeWidth * 4);
+      const angle = Math.atan2(y2 - cy, x2 - cx);
+      const head = el.headSize ?? Math.max(11, el.strokeWidth * 4);
       ctx.beginPath();
       ctx.moveTo(x2, y2);
       ctx.lineTo(x2 - head * Math.cos(angle - Math.PI / 6), y2 - head * Math.sin(angle - Math.PI / 6));
@@ -1437,6 +1444,20 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                 width: shape.end.x - shape.start.x,
                 height: shape.end.y - shape.start.y,
               };
+            } else if (shape.kind === "arrow") {
+              activeElementRef.current = {
+                ...base,
+                name: defaultLayerLabel("arrow", elements.length + 1),
+                type: "arrow",
+                x: shape.start.x,
+                y: shape.start.y,
+                width: shape.end.x - shape.start.x,
+                height: shape.end.y - shape.start.y,
+                controlOffset: shape.control
+                  ? { x: shape.control.x - shape.start.x, y: shape.control.y - shape.start.y }
+                  : undefined,
+                headSize: shape.headSize,
+              };
             } else if (shape.kind === "circle" || shape.kind === "ellipse") {
               activeElementRef.current = {
                 ...base,
@@ -1485,7 +1506,11 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                 points: [...shape.points, { x: first.x, y: first.y }],
               };
             }
-            setObjectNotice(`Snapped to ${shape.kind}`);
+            setObjectNotice(
+              shape.kind === "arrow" && shape.control
+                ? "Snapped to curved arrow"
+                : `Snapped to ${shape.kind}`,
+            );
             window.setTimeout(() => setObjectNotice(null), 1300);
             redraw();
           }, 600);

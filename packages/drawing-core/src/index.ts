@@ -26,6 +26,10 @@ export interface AnnotationStroke {
   points: Point[];
   sharp?: boolean;
   text?: string;
+  /** Optional quadratic Bézier control point for auto-corrected curved arrows. */
+  control?: Point;
+  /** Optional custom arrowhead wing length in px (set by auto-shape arrows). */
+  headSize?: number;
 }
 
 export const ANNOTATION_COLORS = [
@@ -69,6 +73,25 @@ export function hitTestStroke(stroke: AnnotationStroke, point: Point, tolerance 
   if (stroke.points.length === 1) {
     const first = stroke.points[0];
     return first ? distanceBetween(first, point) <= threshold : false;
+  }
+
+  if (stroke.tool === "arrow" && stroke.control && stroke.points.length >= 2) {
+    const start = stroke.points[0]!;
+    const end = stroke.points[stroke.points.length - 1]!;
+    const ctrl = stroke.control;
+    const samples = 14;
+    let prev = start;
+    for (let i = 1; i <= samples; i += 1) {
+      const t = i / samples;
+      const u = 1 - t;
+      const curr: Point = {
+        x: u * u * start.x + 2 * u * t * ctrl.x + t * t * end.x,
+        y: u * u * start.y + 2 * u * t * ctrl.y + t * t * end.y,
+      };
+      if (pointToSegmentDistance(point, prev, curr) <= threshold) return true;
+      prev = curr;
+    }
+    return false;
   }
 
   for (let i = 1; i < stroke.points.length; i += 1) {

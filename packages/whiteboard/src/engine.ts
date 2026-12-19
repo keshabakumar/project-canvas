@@ -54,6 +54,10 @@ export interface CanvasElement {
   locked?: boolean;
   rotation?: number; // degrees around element center
   borderRadius?: number; // corner radius for rect elements
+  /** Optional quadratic Bézier control point offset relative to (x, y) for curved arrows. */
+  controlOffset?: CanvasPoint;
+  /** Optional custom arrowhead wing size in px (auto-corrected arrows). */
+  headSize?: number;
   points?: CanvasPoint[];
   sharp?: boolean;
   text?: string;
@@ -164,11 +168,29 @@ export function getElementBounds(el: CanvasElement): Bounds {
     const y1 = el.y;
     const x2 = el.x + el.width;
     const y2 = el.y + el.height;
+    let minX = Math.min(x1, x2);
+    let maxX = Math.max(x1, x2);
+    let minY = Math.min(y1, y2);
+    let maxY = Math.max(y1, y2);
+    if (el.type === "arrow" && el.controlOffset) {
+      const cx = el.x + el.controlOffset.x;
+      const cy = el.y + el.controlOffset.y;
+      for (let i = 1; i < 8; i += 1) {
+        const t = i / 8;
+        const u = 1 - t;
+        const bx = u * u * x1 + 2 * u * t * cx + t * t * x2;
+        const by = u * u * y1 + 2 * u * t * cy + t * t * y2;
+        if (bx < minX) minX = bx;
+        if (bx > maxX) maxX = bx;
+        if (by < minY) minY = by;
+        if (by > maxY) maxY = by;
+      }
+    }
     return {
-      x: Math.min(x1, x2),
-      y: Math.min(y1, y2),
-      width: Math.max(4, Math.abs(x2 - x1)),
-      height: Math.max(4, Math.abs(y2 - y1)),
+      x: minX,
+      y: minY,
+      width: Math.max(4, maxX - minX),
+      height: Math.max(4, maxY - minY),
     };
   }
 
@@ -349,12 +371,33 @@ export function hitTestElement(el: CanvasElement, pt: CanvasPoint, tolerance = 8
   }
 
   if (el.type === "line" || el.type === "arrow") {
+    const tol = Math.max(tolerance, el.strokeWidth);
+    if (el.type === "arrow" && el.controlOffset) {
+      const x1 = el.x;
+      const y1 = el.y;
+      const cx = el.x + el.controlOffset.x;
+      const cy = el.y + el.controlOffset.y;
+      const x2 = el.x + el.width;
+      const y2 = el.y + el.height;
+      let prev: CanvasPoint = { x: x1, y: y1 };
+      for (let i = 1; i <= 14; i += 1) {
+        const t = i / 14;
+        const u = 1 - t;
+        const curr: CanvasPoint = {
+          x: u * u * x1 + 2 * u * t * cx + t * t * x2,
+          y: u * u * y1 + 2 * u * t * cy + t * t * y2,
+        };
+        if (pointToSegmentDistance(localPt, prev, curr) <= tol) return true;
+        prev = curr;
+      }
+      return false;
+    }
     return (
       pointToSegmentDistance(
         localPt,
         { x: el.x, y: el.y },
         { x: el.x + el.width, y: el.y + el.height },
-      ) <= Math.max(tolerance, el.strokeWidth)
+      ) <= tol
     );
   }
 
@@ -483,15 +526,28 @@ export function exportSceneToSvg(
       } else if (el.type === "line" || el.type === "arrow") {
         const x2 = el.x + el.width;
         const y2 = el.y + el.height;
-        inner = `<line x1="${el.x}" y1="${el.y}" x2="${x2}" y2="${y2}" stroke="${escapeXml(el.stroke)}" stroke-width="${el.strokeWidth}" stroke-linecap="round" opacity="${el.opacity}" />`;
-        if (el.type === "arrow") {
-          const angle = Math.atan2(y2 - el.y, x2 - el.x);
-          const len = Math.max(10, el.strokeWidth * 4);
+        if (el.type === "arrow" && el.controlOffset) {
+          const cx = el.x + el.controlOffset.x;
+          const cy = el.y + el.controlOffset.y;
+          inner = `<path d="M ${el.x.toFixed(1)} ${el.y.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}" fill="none" stroke="${escapeXml(el.stroke)}" stroke-width="${el.strokeWidth}" stroke-linecap="round" opacity="${el.opacity}" />`;
+          const angle = Math.atan2(y2 - cy, x2 - cx);
+          const len = el.headSize ?? Math.max(10, el.strokeWidth * 4);
           const p1x = x2 - len * Math.cos(angle - Math.PI / 6);
           const p1y = y2 - len * Math.sin(angle - Math.PI / 6);
           const p2x = x2 - len * Math.cos(angle + Math.PI / 6);
           const p2y = y2 - len * Math.sin(angle + Math.PI / 6);
           inner += `<path d="M ${p1x.toFixed(1)} ${p1y.toFixed(1)} L ${x2} ${y2} L ${p2x.toFixed(1)} ${p2y.toFixed(1)}" fill="none" stroke="${escapeXml(el.stroke)}" stroke-width="${el.strokeWidth}" stroke-linecap="round" stroke-linejoin="round" opacity="${el.opacity}" />`;
+        } else {
+          inner = `<line x1="${el.x}" y1="${el.y}" x2="${x2}" y2="${y2}" stroke="${escapeXml(el.stroke)}" stroke-width="${el.strokeWidth}" stroke-linecap="round" opacity="${el.opacity}" />`;
+          if (el.type === "arrow") {
+            const angle = Math.atan2(y2 - el.y, x2 - el.x);
+            const len = el.headSize ?? Math.max(10, el.strokeWidth * 4);
+            const p1x = x2 - len * Math.cos(angle - Math.PI / 6);
+            const p1y = y2 - len * Math.sin(angle - Math.PI / 6);
+            const p2x = x2 - len * Math.cos(angle + Math.PI / 6);
+            const p2y = y2 - len * Math.sin(angle + Math.PI / 6);
+            inner += `<path d="M ${p1x.toFixed(1)} ${p1y.toFixed(1)} L ${x2} ${y2} L ${p2x.toFixed(1)} ${p2y.toFixed(1)}" fill="none" stroke="${escapeXml(el.stroke)}" stroke-width="${el.strokeWidth}" stroke-linecap="round" stroke-linejoin="round" opacity="${el.opacity}" />`;
+          }
         }
       } else if (el.type === "rect" || el.type === "round-rect" || el.type === "sticky") {
         const b = getElementBounds(el);

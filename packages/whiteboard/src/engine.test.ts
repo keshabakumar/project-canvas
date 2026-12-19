@@ -127,4 +127,27 @@ describe("custom whiteboard engine", () => {
     const overRounded: CanvasElement = { ...sampleRect, width: 40, height: 20, borderRadius: 99 };
     expect(exportSceneToSvg([overRounded], "#101114")).toContain(`rx="10"`);
   });
+
+  it("exports curved arrows as quadratic SVG paths and hit-tests along the curve", () => {
+    const curvedArrow: CanvasElement = {
+      id: "arr-1",
+      type: "arrow",
+      x: 100,
+      y: 200,
+      width: 200,
+      height: 0,
+      controlOffset: { x: 100, y: -120 },
+      headSize: 18,
+      stroke: "#3b82f6",
+      fill: "transparent",
+      strokeWidth: 3,
+      opacity: 1,
+    };
+    const svg = exportSceneToSvg([curvedArrow], "#101114");
+    expect(svg).toContain(`Q 200.0 80.0 300.0 200.0`);
+    // Apex at t=0.5 is (200, 140), far from the straight chord y=200
+    expect(hitTestElement(curvedArrow, { x: 200, y: 140 }, 8)).toBe(true);
+    expect(hitTestElement(curvedArrow, { x: 200, y: 200 }, 8)).toBe(false);
+    expect(getElementBounds(curvedArrow).y).toBeLessThanOrEqual(142);
+  });
 });

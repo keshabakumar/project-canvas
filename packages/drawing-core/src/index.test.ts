@@ -114,4 +114,118 @@ describe("shape recognition (hold-to-autocorrect)", () => {
       ]),
     ).toBeNull();
   });
+
+  it("recognizes a straight single-stroke hook arrow (shaft -> tip -> wing)", () => {
+    const sampleSeg = (a: { x: number; y: number }, b: { x: number; y: number }, n = 10) =>
+      Array.from({ length: n }, (_, i) => ({
+        x: a.x + ((b.x - a.x) * i) / n,
+        y: a.y + ((b.y - a.y) * i) / n,
+      }));
+    const pts = [
+      ...sampleSeg({ x: 40, y: 100 }, { x: 240, y: 100 }, 16),
+      ...sampleSeg({ x: 240, y: 100 }, { x: 210, y: 120 }, 6),
+      { x: 210, y: 120 },
+    ];
+    const shape = recognizeShapeFromStroke(pts);
+    expect(shape?.kind).toBe("arrow");
+    if (shape?.kind === "arrow") {
+      expect(shape.control).toBeUndefined();
+      expect(shape.end.x).toBeGreaterThan(230);
+    }
+  });
+
+  it("recognizes a straight backtrack V/Z arrow drawn in one stroke", () => {
+    const sampleSeg = (a: { x: number; y: number }, b: { x: number; y: number }, n = 10) =>
+      Array.from({ length: n }, (_, i) => ({
+        x: a.x + ((b.x - a.x) * i) / n,
+        y: a.y + ((b.y - a.y) * i) / n,
+      }));
+    const pts = [
+      ...sampleSeg({ x: 40, y: 100 }, { x: 220, y: 100 }, 16),
+      ...sampleSeg({ x: 220, y: 100 }, { x: 195, y: 82 }, 5),
+      ...sampleSeg({ x: 195, y: 82 }, { x: 240, y: 100 }, 6),
+      ...sampleSeg({ x: 240, y: 100 }, { x: 205, y: 122 }, 5),
+      { x: 205, y: 122 },
+    ];
+    const shape = recognizeShapeFromStroke(pts);
+    expect(shape?.kind).toBe("arrow");
+    if (shape?.kind === "arrow") {
+      expect(shape.control).toBeUndefined();
+      expect(shape.end.x).toBeGreaterThan(230);
+    }
+  });
+
+  it("recognizes a curved single-stroke arrow (arc -> tip -> hook)", () => {
+    const sampleQuad = (
+      p0: { x: number; y: number },
+      c: { x: number; y: number },
+      p2: { x: number; y: number },
+      n = 20,
+    ) =>
+      Array.from({ length: n }, (_, i) => {
+        const t = i / n;
+        const u = 1 - t;
+        return {
+          x: u * u * p0.x + 2 * u * t * c.x + t * t * p2.x,
+          y: u * u * p0.y + 2 * u * t * c.y + t * t * p2.y,
+        };
+      });
+    const pts = [
+      ...sampleQuad({ x: 40, y: 180 }, { x: 130, y: 80 }, { x: 240, y: 130 }, 24),
+      { x: 240, y: 130 },
+      { x: 230, y: 138 },
+      { x: 218, y: 146 },
+      { x: 210, y: 152 },
+    ];
+    const shape = recognizeShapeFromStroke(pts);
+    expect(shape?.kind).toBe("arrow");
+    if (shape?.kind === "arrow") {
+      expect(shape.control).toBeDefined();
+      expect(shape.control!.y).toBeLessThan(115);
+    }
+  });
+
+  it("recognizes a curved arrow with backtrack two-wing arrowhead", () => {
+    const sampleQuad = (
+      p0: { x: number; y: number },
+      c: { x: number; y: number },
+      p2: { x: number; y: number },
+      n = 20,
+    ) =>
+      Array.from({ length: n }, (_, i) => {
+        const t = i / n;
+        const u = 1 - t;
+        return {
+          x: u * u * p0.x + 2 * u * t * c.x + t * t * p2.x,
+          y: u * u * p0.y + 2 * u * t * c.y + t * t * p2.y,
+        };
+      });
+    const pts = [
+      ...sampleQuad({ x: 50, y: 200 }, { x: 120, y: 90 }, { x: 220, y: 120 }, 22),
+      { x: 205, y: 105 },
+      { x: 196, y: 98 },
+      { x: 212, y: 108 },
+      { x: 232, y: 122 },
+      { x: 218, y: 138 },
+      { x: 208, y: 148 },
+    ];
+    const shape = recognizeShapeFromStroke(pts);
+    expect(shape?.kind).toBe("arrow");
+    if (shape?.kind === "arrow") {
+      expect(shape.control).toBeDefined();
+      expect(shape.end.x).toBeGreaterThan(220);
+    }
+  });
+
+  it("does not misclassify a plain curved arc without an arrowhead as an arrow", () => {
+    const pts = Array.from({ length: 24 }, (_, i) => {
+      const t = i / 23;
+      const u = 1 - t;
+      return {
+        x: u * u * 40 + 2 * u * t * 140 + t * t * 240,
+        y: u * u * 180 + 2 * u * t * 80 + t * t * 180,
+      };
+    });
+    expect(recognizeShapeFromStroke(pts)).toBeNull();
+  });
 });

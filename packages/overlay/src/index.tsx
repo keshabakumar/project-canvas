@@ -32,9 +32,10 @@ function drawArrowHead(
   from: Point,
   to: Point,
   width: number,
+  customLength?: number,
 ): void {
   const angle = Math.atan2(to.y - from.y, to.x - from.x);
-  const headLength = Math.max(12, width * 3.5);
+  const headLength = customLength ?? Math.max(12, width * 3.5);
   ctx.beginPath();
   ctx.moveTo(to.x, to.y);
   ctx.lineTo(
@@ -140,11 +141,19 @@ function renderStroke(ctx: CanvasRenderingContext2D, stroke: AnnotationStroke): 
     ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
     ctx.stroke();
   } else if (stroke.tool === "arrow") {
-    ctx.beginPath();
-    ctx.moveTo(first.x, first.y);
-    ctx.lineTo(last.x, last.y);
-    ctx.stroke();
-    drawArrowHead(ctx, first, last, stroke.width);
+    if (stroke.control) {
+      ctx.beginPath();
+      ctx.moveTo(first.x, first.y);
+      ctx.quadraticCurveTo(stroke.control.x, stroke.control.y, last.x, last.y);
+      ctx.stroke();
+      drawArrowHead(ctx, stroke.control, last, stroke.width, stroke.headSize);
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(first.x, first.y);
+      ctx.lineTo(last.x, last.y);
+      ctx.stroke();
+      drawArrowHead(ctx, first, last, stroke.width, stroke.headSize);
+    }
   } else if (stroke.tool === "text" && stroke.text) {
     ctx.font = `600 ${Math.max(16, stroke.width * 4.5)}px Inter, -apple-system, sans-serif`;
     ctx.textBaseline = "top";
@@ -398,9 +407,17 @@ export const OverlayCanvas = React.forwardRef<OverlayCanvasHandle, OverlayCanvas
               const recognized = recognizeShapeFromStroke(current.points);
               if (recognized) {
                 snappedRef.current = true;
-                current.points = shapeToPoints(recognized);
-                current.sharp =
-                  recognized.kind !== "circle" && recognized.kind !== "ellipse";
+                if (recognized.kind === "arrow") {
+                  current.tool = "arrow";
+                  current.points = [recognized.start, recognized.end];
+                  current.control = recognized.control;
+                  current.headSize = recognized.headSize;
+                  current.sharp = true;
+                } else {
+                  current.points = shapeToPoints(recognized);
+                  current.sharp =
+                    recognized.kind !== "circle" && recognized.kind !== "ellipse";
+                }
                 redraw(strokes, current);
               }
             }, 600);
