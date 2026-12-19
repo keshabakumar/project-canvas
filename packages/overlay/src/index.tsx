@@ -53,6 +53,7 @@ function renderStroke(ctx: CanvasRenderingContext2D, stroke: AnnotationStroke): 
 
   ctx.save();
   ctx.strokeStyle = stroke.color;
+  ctx.fillStyle = stroke.color;
   ctx.lineWidth = stroke.width;
   ctx.globalAlpha = stroke.opacity;
   ctx.lineCap = "round";
@@ -61,6 +62,11 @@ function renderStroke(ctx: CanvasRenderingContext2D, stroke: AnnotationStroke): 
   const first = stroke.points[0];
   const last = stroke.points[stroke.points.length - 1];
   if (!first || !last) {
+    ctx.restore();
+    return;
+  }
+
+  if (stroke.color === "transparent" && stroke.tool !== "sticky") {
     ctx.restore();
     return;
   }
@@ -88,8 +94,35 @@ function renderStroke(ctx: CanvasRenderingContext2D, stroke: AnnotationStroke): 
       ctx.lineTo(last.x, last.y);
     }
     ctx.stroke();
+  } else if (stroke.tool === "line") {
+    ctx.beginPath();
+    ctx.moveTo(first.x, first.y);
+    ctx.lineTo(last.x, last.y);
+    ctx.stroke();
   } else if (stroke.tool === "rect") {
     ctx.strokeRect(first.x, first.y, last.x - first.x, last.y - first.y);
+  } else if (stroke.tool === "round-rect") {
+    const x = Math.min(first.x, last.x);
+    const y = Math.min(first.y, last.y);
+    const w = Math.abs(last.x - first.x);
+    const h = Math.abs(last.y - first.y);
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, Math.min(18, Math.min(w, h) / 4));
+    ctx.stroke();
+  } else if (stroke.tool === "diamond") {
+    const x = Math.min(first.x, last.x);
+    const y = Math.min(first.y, last.y);
+    const w = Math.abs(last.x - first.x);
+    const h = Math.abs(last.y - first.y);
+    const mx = x + w / 2;
+    const my = y + h / 2;
+    ctx.beginPath();
+    ctx.moveTo(mx, y);
+    ctx.lineTo(x + w, my);
+    ctx.lineTo(mx, y + h);
+    ctx.lineTo(x, my);
+    ctx.closePath();
+    ctx.stroke();
   } else if (stroke.tool === "ellipse") {
     const cx = (first.x + last.x) / 2;
     const cy = (first.y + last.y) / 2;
@@ -104,6 +137,28 @@ function renderStroke(ctx: CanvasRenderingContext2D, stroke: AnnotationStroke): 
     ctx.lineTo(last.x, last.y);
     ctx.stroke();
     drawArrowHead(ctx, first, last, stroke.width);
+  } else if (stroke.tool === "text" && stroke.text) {
+    ctx.font = `600 ${Math.max(16, stroke.width * 4.5)}px Inter, -apple-system, sans-serif`;
+    ctx.textBaseline = "top";
+    stroke.text.split("\n").forEach((line, idx) => {
+      ctx.fillText(line, first.x, first.y + idx * Math.max(22, stroke.width * 5.8));
+    });
+  } else if (stroke.tool === "sticky") {
+    ctx.fillStyle = "rgba(254, 243, 199, 0.96)";
+    ctx.strokeStyle = "#f59e0b";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(first.x, first.y, 180, 110, 8);
+    ctx.fill();
+    ctx.stroke();
+    if (stroke.text) {
+      ctx.fillStyle = "#78350f";
+      ctx.font = "500 13px Inter, -apple-system, sans-serif";
+      ctx.textBaseline = "top";
+      stroke.text.split("\n").forEach((line, idx) => {
+        ctx.fillText(line, first.x + 10, first.y + 10 + idx * 18, 160);
+      });
+    }
   }
 
   ctx.restore();
@@ -120,8 +175,16 @@ export const OverlayCanvas = React.forwardRef<OverlayCanvasHandle, OverlayCanvas
     const holdTimerRef = useRef<number | null>(null);
     const holdAnchorRef = useRef<Point | null>(null);
     const snappedRef = useRef(false);
+    const editorRef = useRef<HTMLTextAreaElement | null>(null);
+    const editorOpenedAtRef = useRef(0);
     const [strokes, setStrokes] = useState<AnnotationStroke[]>([]);
     const [redoStack, setRedoStack] = useState<AnnotationStroke[][]>([]);
+    const [editingNote, setEditingNote] = useState<{
+      kind: "text" | "sticky";
+      x: number;
+      y: number;
+      value: string;
+    } | null>(null);
 
     const clearHoldTimer = useCallback(() => {
       if (holdTimerRef.current !== null) {
@@ -131,6 +194,12 @@ export const OverlayCanvas = React.forwardRef<OverlayCanvasHandle, OverlayCanvas
     }, []);
 
     useEffect(() => () => clearHoldTimer(), [clearHoldTimer]);
+
+    useEffect(() => {
+      if (!editingNote) return;
+      const raf = window.requestAnimationFrame(() => editorRef.current?.focus());
+      return () => window.cancelAnimationFrame(raf);
+    }, [editingNote]);
 
     const redraw = useCallback((committed: AnnotationStroke[], active: AnnotationStroke | null) => {
       const canvas = canvasRef.current;
@@ -180,7 +249,6 @@ export const OverlayCanvas = React.forwardRef<OverlayCanvasHandle, OverlayCanvas
         clear: () => {
           setStrokes((prev) => {
             if (prev.length === 0) return prev;
-            // Push cleared snapshot onto undo stack so cleared annotations can be restored
             setRedoStack((r) => [...r, prev]);
             return [];
           });
@@ -188,7 +256,6 @@ export const OverlayCanvas = React.forwardRef<OverlayCanvasHandle, OverlayCanvas
         undo: () => {
           setStrokes((prev) => {
             if (prev.length === 0) {
-              // Restore last cleared snapshot if canvas is currently empty
               setRedoStack((r) => {
                 if (r.length === 0) return r;
                 const last = r[r.length - 1];
@@ -226,10 +293,42 @@ export const OverlayCanvas = React.forwardRef<OverlayCanvasHandle, OverlayCanvas
       };
     };
 
+    const commitNote = () => {
+      if (!editingNote) return;
+      const note = editingNote;
+      setEditingNote(null);
+      if (note.kind === "text" && !note.value.trim()) return;
+      setRedoStack([]);
+      setStrokes((prev) => [
+        ...prev,
+        {
+          id: createStrokeId(),
+          tool: note.kind,
+          color,
+          width: strokeWidth,
+          opacity: 1,
+          points: [{ x: note.x, y: note.y }],
+          text: note.value,
+        },
+      ]);
+    };
+
     const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
       if (disabled || e.button !== 0) return;
-      e.currentTarget.setPointerCapture(e.pointerId);
+      if (editingNote) {
+        commitNote();
+        return;
+      }
       const pt = getPoint(e);
+
+      if (tool === "text" || tool === "sticky") {
+        e.preventDefault();
+        editorOpenedAtRef.current = Date.now();
+        setEditingNote({ kind: tool, x: pt.x, y: pt.y, value: "" });
+        return;
+      }
+
+      e.currentTarget.setPointerCapture(e.pointerId);
 
       if (tool === "eraser") {
         setStrokes((prev) => {
@@ -277,7 +376,6 @@ export const OverlayCanvas = React.forwardRef<OverlayCanvasHandle, OverlayCanvas
       if (active.tool === "pen" || active.tool === "highlighter") {
         if (snappedRef.current) return;
         active.points.push(pt);
-        // Hold-to-auto-correct: if pen stays still for 600ms, snap uneven shape to geometry
         if (autoShape && active.tool === "pen") {
           const anchor = holdAnchorRef.current;
           const moved = anchor ? Math.hypot(pt.x - anchor.x, pt.y - anchor.y) : Infinity;
@@ -320,22 +418,68 @@ export const OverlayCanvas = React.forwardRef<OverlayCanvasHandle, OverlayCanvas
     };
 
     return (
-      <canvas
-        ref={canvasRef}
-        className={className}
-        style={{
-          width: "100%",
-          height: "100%",
-          display: "block",
-          touchAction: "none",
-          pointerEvents: disabled ? "none" : "auto",
-          cursor: disabled ? "default" : tool === "eraser" ? "cell" : "crosshair",
-        }}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={finishStroke}
-        onPointerCancel={finishStroke}
-      />
+      <div className="relative h-full w-full">
+        <canvas
+          ref={canvasRef}
+          className={className}
+          style={{
+            width: "100%",
+            height: "100%",
+            display: "block",
+            touchAction: "none",
+            pointerEvents: disabled ? "none" : "auto",
+            cursor: disabled
+              ? "default"
+              : tool === "eraser"
+                ? "cell"
+                : tool === "text"
+                  ? "text"
+                  : "crosshair",
+          }}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={finishStroke}
+          onPointerCancel={finishStroke}
+        />
+
+        {editingNote ? (
+          <textarea
+            ref={editorRef}
+            autoFocus
+            value={editingNote.value}
+            onChange={(e) => setEditingNote({ ...editingNote, value: e.target.value })}
+            onBlur={() => {
+              if (Date.now() - editorOpenedAtRef.current < 120) {
+                editorRef.current?.focus();
+                return;
+              }
+              commitNote();
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" || (e.key === "Enter" && !e.shiftKey)) {
+                e.preventDefault();
+                commitNote();
+              }
+            }}
+            placeholder={editingNote.kind === "sticky" ? "Sticky note…" : "Type text…"}
+            style={{
+              position: "absolute",
+              left: editingNote.x,
+              top: editingNote.y,
+              zIndex: 50,
+              minWidth: editingNote.kind === "sticky" ? 180 : 150,
+              minHeight: editingNote.kind === "sticky" ? 110 : 34,
+              padding: "6px 8px",
+              fontSize: editingNote.kind === "sticky" ? 13 : 16,
+              background: editingNote.kind === "sticky" ? "#fef3c7" : "rgba(20,22,26,0.92)",
+              color: editingNote.kind === "sticky" ? "#78350f" : "#f8fafc",
+              border: "1.5px solid #3b82f6",
+              borderRadius: 6,
+              outline: "none",
+            }}
+          />
+        ) : null}
+      </div>
     );
   },
 );

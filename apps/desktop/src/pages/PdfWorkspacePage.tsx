@@ -32,6 +32,8 @@ export function PdfWorkspacePage(): React.ReactElement {
   const [pageCount, setPageCount] = useState(0);
   const [zoom, setZoom] = useState(1.25);
   const [color, setColor] = useState<string>(ANNOTATION_COLORS[0]);
+  const [pdfTool, setPdfTool] = useState<"pen" | "highlighter" | "eraser">("pen");
+  const [strokeWidth, setStrokeWidth] = useState(2.5);
   const [annotations, setAnnotations] = useState<PdfAnnotationsByPage>({});
   const [error, setError] = useState<string | null>(null);
 
@@ -161,9 +163,18 @@ export function PdfWorkspacePage(): React.ReactElement {
       const ctx = pdfCanvas.getContext("2d");
       if (!ctx) return;
       renderTask = page.render({ canvasContext: ctx, viewport, canvas: pdfCanvas });
-      void renderTask.promise.then(() => {
-        if (!cancelled) redrawAnnotations(null);
-      });
+      void renderTask.promise
+        .then(() => {
+          if (!cancelled) redrawAnnotations(null);
+        })
+        .catch((err) => {
+          if (err && typeof err === "object" && (err as { name?: string }).name === "RenderingCancelledException") {
+            return;
+          }
+          if (!cancelled) {
+            setError(err instanceof Error ? err.message : "PDF render failed");
+          }
+        });
     });
 
     return () => {
@@ -187,25 +198,51 @@ export function PdfWorkspacePage(): React.ReactElement {
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.button !== 0 || !pdfDoc) return;
     e.currentTarget.setPointerCapture(e.pointerId);
+    const pt = normalizedPoint(e);
+    if (pdfTool === "eraser") {
+      isDrawingRef.current = true;
+      setAnnotations((prev) => {
+        const list = prev[pageNumber] ?? [];
+        const next = list.filter(
+          (st) => !st.points.some((p) => Math.hypot(p.x - pt.x, p.y - pt.y) < 0.03),
+        );
+        return next.length === list.length ? prev : { ...prev, [pageNumber]: next };
+      });
+      return;
+    }
     isDrawingRef.current = true;
+    const isHighlight = pdfTool === "highlighter";
     activeStrokeRef.current = {
       id: `pdf-st-${Date.now()}`,
       color,
-      width: 2.5,
-      opacity: 0.9,
-      points: [normalizedPoint(e)],
+      width: isHighlight ? strokeWidth * 4 : strokeWidth,
+      opacity: isHighlight ? 0.35 : 0.92,
+      points: [pt],
     };
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!isDrawingRef.current || !activeStrokeRef.current) return;
-    activeStrokeRef.current.points.push(normalizedPoint(e));
+    if (!isDrawingRef.current) return;
+    const pt = normalizedPoint(e);
+    if (pdfTool === "eraser") {
+      setAnnotations((prev) => {
+        const list = prev[pageNumber] ?? [];
+        const next = list.filter(
+          (st) => !st.points.some((p) => Math.hypot(p.x - pt.x, p.y - pt.y) < 0.03),
+        );
+        return next.length === list.length ? prev : { ...prev, [pageNumber]: next };
+      });
+      return;
+    }
+    if (!activeStrokeRef.current) return;
+    activeStrokeRef.current.points.push(pt);
     redrawAnnotations(activeStrokeRef.current);
   };
 
   const handlePointerUp = () => {
-    if (!isDrawingRef.current || !activeStrokeRef.current) return;
+    if (!isDrawingRef.current) return;
     isDrawingRef.current = false;
+    if (!activeStrokeRef.current) return;
     const finished = activeStrokeRef.current;
     activeStrokeRef.current = null;
     if (finished.points.length >= 2) {
@@ -214,6 +251,18 @@ export function PdfWorkspacePage(): React.ReactElement {
         [pageNumber]: [...(prev[pageNumber] ?? []), finished],
       }));
     }
+  };
+
+  const handleDropPdf = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const file = e.dataTransfer.files?.[0];
+    if (!file || !file.name.toLowerCase().endsWith(".pdf")) return;
+    setError(null);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    setLastPickedPdf(file.name);
+    setPdfBytes(bytes);
+    setAnnotations({});
+    setPageNumber(1);
   };
 
   const handleExportAnnotated = async () => {
@@ -322,8 +371,33 @@ export function PdfWorkspacePage(): React.ReactElement {
           ) : null}
         </div>
 
-        <div className="flex items-center gap-2">
-          {ANNOTATION_COLORS.slice(0, 4).map((swatch) => (
+        <div className="flex items-center gap-1.5">
+          {(["pen", "highlighter", "eraser"] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => setPdfTool(t)}
+              className="h-7 rounded-md border px-2 text-[11px] font-medium capitalize"
+              style={{
+                borderColor: pdfTool === t ? "var(--accent)" : "var(--border-subtle)",
+                backgroundColor: pdfTool === t ? "var(--accent-soft)" : "var(--bg-surface)",
+                color: pdfTool === t ? "var(--accent-text)" : "var(--text-secondary)",
+              }}
+            >
+              {t}
+            </button>
+          ))}
+          <input
+            type="range"
+            min={1}
+            max={10}
+            step={0.5}
+            value={strokeWidth}
+            title={`Stroke width ${strokeWidth}px`}
+            onChange={(e) => setStrokeWidth(Number(e.target.value))}
+            className="w-16 accent-[#3b82f6]"
+          />
+          {ANNOTATION_COLORS.slice(0, 5).map((swatch) => (
             <button
               key={swatch}
               type="button"
@@ -371,8 +445,12 @@ export function PdfWorkspacePage(): React.ReactElement {
         </div>
       </div>
 
-      {/* Viewer stage */}
-      <div className="flex flex-1 items-start justify-center overflow-auto p-6">
+      {/* Viewer stage (also accepts drag-and-drop PDFs) */}
+      <div
+        className="flex flex-1 items-start justify-center overflow-auto p-6"
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => void handleDropPdf(e)}
+      >
         {error ? (
           <div className="rounded-xl border px-5 py-4 text-[13px]" style={{ borderColor: "var(--status-danger)", color: "var(--status-danger)" }}>
             {error}

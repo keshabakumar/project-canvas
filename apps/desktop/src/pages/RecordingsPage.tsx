@@ -18,6 +18,7 @@ export function RecordingsPage(): React.ReactElement {
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [recordings, setRecordings] = useState<RecordingRecord[]>([]);
   const [ffmpegAvailable, setFfmpegAvailable] = useState<boolean | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -30,18 +31,23 @@ export function RecordingsPage(): React.ReactElement {
     setRecordings(list);
   }, []);
 
-  useEffect(() => {
+  const refreshSources = useCallback(() => {
     if (!window.desktopAPI) return;
     void window.desktopAPI.recording
       .listSources()
       .then((list) => {
         setSources(list);
-        if (list[0]) setSelectedSourceId(list[0].id);
+        if (list[0]) setSelectedSourceId((prev) => prev || list[0]!.id);
       })
-      .catch(() => {});
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to list capture sources"));
+  }, []);
+
+  useEffect(() => {
+    if (!window.desktopAPI) return;
+    refreshSources();
     void refreshLibrary();
     void window.desktopAPI.system.checkFfmpeg().then(setFfmpegAvailable).catch(() => {});
-  }, [refreshLibrary]);
+  }, [refreshLibrary, refreshSources]);
 
   useEffect(() => {
     if (!isRecording) return;
@@ -58,6 +64,7 @@ export function RecordingsPage(): React.ReactElement {
     }
 
     try {
+      setError(null);
       const sourceId = selectedSourceId || sources[0]?.id;
       if (!sourceId) {
         setStatusMessage("No capture source available");
@@ -126,7 +133,9 @@ export function RecordingsPage(): React.ReactElement {
       setIsRecording(true);
       recorder.start(1000); // Stream chunks to disk every second
     } catch (err) {
-      setStatusMessage(err instanceof Error ? err.message : "Failed to start recording");
+      const msg = err instanceof Error ? err.message : "Failed to start recording";
+      setError(msg);
+      setStatusMessage(msg);
       setIsRecording(false);
     }
   };
@@ -185,6 +194,20 @@ export function RecordingsPage(): React.ReactElement {
           <button
             type="button"
             disabled={isRecording}
+            onClick={refreshSources}
+            className="flex h-9 items-center rounded-md border px-2.5 text-[12px]"
+            style={{
+              backgroundColor: "var(--bg-elevated)",
+              borderColor: "var(--border-subtle)",
+              color: "var(--text-secondary)",
+            }}
+          >
+            Refresh
+          </button>
+
+          <button
+            type="button"
+            disabled={isRecording}
             onClick={() => setIncludeMic((m) => !m)}
             className="flex h-9 items-center gap-1.5 rounded-md border px-3 text-[12px]"
             style={{
@@ -219,6 +242,20 @@ export function RecordingsPage(): React.ReactElement {
           </button>
         </div>
       </section>
+
+      {error ? (
+        <div
+          role="alert"
+          className="rounded-lg border px-4 py-2.5 text-[12px]"
+          style={{
+            borderColor: "var(--status-danger)",
+            color: "var(--status-danger)",
+            backgroundColor: "rgba(239, 68, 68, 0.08)",
+          }}
+        >
+          {error}
+        </div>
+      ) : null}
 
       {/* Library */}
       <section

@@ -4,10 +4,12 @@ import {
   Camera,
   Check,
   Circle,
+  Diamond,
   Eraser,
   GripHorizontal,
   GripVertical,
   Highlighter,
+  Minus,
   Monitor,
   MousePointer2,
   MoveUpRight,
@@ -17,7 +19,9 @@ import {
   RotateCw,
   Snowflake,
   Square,
+  StickyNote,
   Trash2,
+  Type,
   Wand2,
   X,
 } from "lucide-react";
@@ -42,9 +46,14 @@ const TOOLS: Array<{
 }> = [
   { id: "pen", label: "Pen", icon: PenTool },
   { id: "highlighter", label: "Highlighter", icon: Highlighter },
+  { id: "line", label: "Line", icon: Minus },
   { id: "arrow", label: "Arrow", icon: MoveUpRight },
   { id: "rect", label: "Rectangle", icon: Square },
+  { id: "round-rect", label: "Rounded Rect", icon: Square },
   { id: "ellipse", label: "Ellipse", icon: Circle },
+  { id: "diamond", label: "Diamond", icon: Diamond },
+  { id: "text", label: "Text", icon: Type },
+  { id: "sticky", label: "Sticky Note", icon: StickyNote },
   { id: "eraser", label: "Eraser", icon: Eraser },
 ];
 
@@ -153,7 +162,7 @@ function QuickToolbarApp(): React.ReactElement {
 
   const dividerClass = isVertical ? "my-0.5 h-px w-5 shrink-0" : "mx-0.5 h-4 w-px shrink-0";
   const btnClass =
-    "flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-md transition-colors";
+    "flex h-[24px] w-[24px] shrink-0 items-center justify-center rounded-md transition-colors";
 
   return (
     <div
@@ -234,7 +243,7 @@ function QuickToolbarApp(): React.ReactElement {
                 color: active ? "#60a5fa" : "#d1d5db",
               }}
             >
-              <Icon size={14} strokeWidth={1.6} />
+              <Icon size={13} strokeWidth={item.id === "round-rect" ? 2.2 : 1.6} />
             </button>
           );
         })}
@@ -279,7 +288,16 @@ function QuickToolbarApp(): React.ReactElement {
         >
           <span
             className="h-3.5 w-3.5 rounded-full border border-white/50"
-            style={{ backgroundColor: toolState.color }}
+            style={{
+              backgroundColor: toolState.color === "transparent" ? "transparent" : toolState.color,
+              backgroundImage:
+                toolState.color === "transparent"
+                  ? "linear-gradient(45deg, rgba(248,113,113,0.9) 0, rgba(248,113,113,0.9) 100%)"
+                  : undefined,
+              backgroundSize: toolState.color === "transparent" ? "100% 2px" : undefined,
+              backgroundRepeat: "no-repeat",
+              backgroundPosition: "center",
+            }}
           />
         </button>
 
@@ -288,7 +306,7 @@ function QuickToolbarApp(): React.ReactElement {
           type="color"
           aria-label="Custom ink color"
           className="hidden"
-          value={toolState.color}
+          value={toolState.color === "transparent" ? "#ef4444" : toolState.color}
           onChange={(e) => {
             updateTool({ color: e.target.value });
             setOpenPopover("none");
@@ -428,13 +446,15 @@ function QuickToolbarApp(): React.ReactElement {
           }}
         >
           <div className={isVertical ? "grid grid-cols-3 gap-1.5" : "flex items-center gap-1.5"}>
-            {ANNOTATION_COLORS.map((swatch) => {
+            {(["transparent", ...ANNOTATION_COLORS] as const).map((swatch) => {
               const selected = toolState.color.toLowerCase() === swatch.toLowerCase();
+              const isTrans = swatch === "transparent";
               return (
                 <button
                   key={swatch}
                   type="button"
-                  aria-label={`Color ${swatch}`}
+                  title={isTrans ? "Transparent" : swatch}
+                  aria-label={isTrans ? "Color transparent" : `Color ${swatch}`}
                   onClick={() => {
                     updateTool({ color: swatch });
                     setOpenPopover("none");
@@ -443,10 +463,12 @@ function QuickToolbarApp(): React.ReactElement {
                   style={{
                     cursor: "pointer",
                     borderColor: selected ? "#ffffff" : "rgba(255,255,255,0.22)",
-                    backgroundColor: swatch,
+                    backgroundColor: isTrans ? "transparent" : swatch,
                   }}
                 >
-                  {selected ? (
+                  {isTrans ? (
+                    <span className="h-px w-4 -rotate-45 bg-red-400" />
+                  ) : selected ? (
                     <Check
                       size={11}
                       strokeWidth={2.5}

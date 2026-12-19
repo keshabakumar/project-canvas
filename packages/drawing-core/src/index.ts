@@ -4,7 +4,18 @@ export interface Point {
   pressure?: number;
 }
 
-export type AnnotationTool = "pen" | "highlighter" | "arrow" | "rect" | "ellipse" | "eraser";
+export type AnnotationTool =
+  | "pen"
+  | "highlighter"
+  | "line"
+  | "arrow"
+  | "rect"
+  | "round-rect"
+  | "ellipse"
+  | "diamond"
+  | "text"
+  | "sticky"
+  | "eraser";
 
 export interface AnnotationStroke {
   id: string;
@@ -14,6 +25,7 @@ export interface AnnotationStroke {
   opacity: number;
   points: Point[];
   sharp?: boolean;
+  text?: string;
 }
 
 export const ANNOTATION_COLORS = [
@@ -43,6 +55,17 @@ export function pointToSegmentDistance(point: Point, a: Point, b: Point): number
 export function hitTestStroke(stroke: AnnotationStroke, point: Point, tolerance = 10): boolean {
   const threshold = Math.max(tolerance, stroke.width);
   if (stroke.points.length === 0) return false;
+  if (stroke.tool === "text" || stroke.tool === "sticky") {
+    const first = stroke.points[0]!;
+    const w = stroke.tool === "sticky" ? 180 : Math.max(60, (stroke.text?.length ?? 4) * 10);
+    const h = stroke.tool === "sticky" ? 110 : 32;
+    return (
+      point.x >= first.x - threshold &&
+      point.x <= first.x + w + threshold &&
+      point.y >= first.y - threshold &&
+      point.y <= first.y + h + threshold
+    );
+  }
   if (stroke.points.length === 1) {
     const first = stroke.points[0];
     return first ? distanceBetween(first, point) <= threshold : false;

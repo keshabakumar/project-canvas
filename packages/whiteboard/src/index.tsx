@@ -55,13 +55,17 @@ import {
   elementsInMarquee,
   exportSceneToSvg,
   getElementBounds,
+  getElementCenter,
   getHandlePositions,
+  getRotationHandlePosition,
   getSelectionBounds,
   hitTestElement,
   hitTestResizeHandle,
+  hitTestRotationHandle,
   isDarkHexColor,
   moveElement,
   resizeElementFromHandle,
+  rotatePointAround,
   type Bounds,
   type CanvasElement,
   type CanvasPoint,
@@ -78,14 +82,20 @@ import {
   type ObjectLibraryItem,
 } from "./object-library";
 
+export { getElementBounds, getElementCenter };
 export type { CanvasElement, CanvasScene, CanvasTool, GridStyle, ObjectLibraryItem };
 
 export type SyncedAnnotationTool =
   | "pen"
   | "highlighter"
+  | "line"
   | "arrow"
   | "rect"
+  | "round-rect"
   | "ellipse"
+  | "diamond"
+  | "text"
+  | "sticky"
   | "eraser";
 
 export interface SyncedToolState {
@@ -98,18 +108,28 @@ export interface SyncedToolState {
 const WHITEBOARD_TO_ANNOTATION: Partial<Record<CanvasTool, SyncedAnnotationTool>> = {
   pen: "pen",
   marker: "highlighter",
+  line: "line",
   arrow: "arrow",
   rect: "rect",
+  "round-rect": "round-rect",
   ellipse: "ellipse",
+  diamond: "diamond",
+  text: "text",
+  sticky: "sticky",
   eraser: "eraser",
 };
 
 const ANNOTATION_TO_WHITEBOARD: Record<SyncedAnnotationTool, CanvasTool> = {
   pen: "pen",
   highlighter: "marker",
+  line: "line",
   arrow: "arrow",
   rect: "rect",
+  "round-rect": "round-rect",
   ellipse: "ellipse",
+  diamond: "diamond",
+  text: "text",
+  sticky: "sticky",
   eraser: "eraser",
 };
 
@@ -210,6 +230,12 @@ function drawElement(
   if (el.visible === false) return;
 
   ctx.save();
+  if (el.rotation) {
+    const center = getElementCenter(el);
+    ctx.translate(center.x, center.y);
+    ctx.rotate((el.rotation * Math.PI) / 180);
+    ctx.translate(-center.x, -center.y);
+  }
   ctx.globalAlpha = el.opacity;
   ctx.strokeStyle = el.stroke;
   ctx.fillStyle = el.fill;
@@ -335,6 +361,14 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
   const [gridStyle, setGridStyle] = useState<GridStyle>(initialData?.gridStyle ?? "dots");
   const [boardColor, setBoardColor] = useState<string>(initialData?.boardColor ?? "");
   const [boardPickerOpen, setBoardPickerOpen] = useState<boolean>(false);
+  const [wellPicker, setWellPicker] = useState<"fg" | "bg" | null>(null);
+  const [rotateReadout, setRotateReadout] = useState<number | null>(null);
+  const rotateRef = useRef<{
+    id: string;
+    center: CanvasPoint;
+    startAngle: number;
+    baseRotation: number;
+  } | null>(null);
   const [openPanel, setOpenPanel] = useState<"properties" | "layers" | null>(null);
 
   const canvasBg = boardColor || defaultBoardBg;
@@ -662,7 +696,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
       drawElement(ctx, activeElementRef.current, imageCacheRef.current);
     }
 
-    // Selection outlines + 8 resize handles for single selected shape
+    // Selection outlines + 8 resize handles + rotation handle
     if (selectedIds.length > 0) {
       const pad = 6 / zoom;
       const hs = 6 / zoom;
@@ -670,28 +704,48 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
         const sel = elements.find((el) => el.id === id);
         if (!sel || sel.visible === false) continue;
         const b = getElementBounds(sel);
+        const center = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
         ctx.save();
+        if (sel.rotation) {
+          ctx.translate(center.x, center.y);
+          ctx.rotate((sel.rotation * Math.PI) / 180);
+          ctx.translate(-center.x, -center.y);
+        }
         ctx.strokeStyle = sel.locked ? "#f59e0b" : "#3b82f6";
         ctx.lineWidth = 1.5 / zoom;
         ctx.setLineDash([5 / zoom, 4 / zoom]);
         ctx.strokeRect(b.x - pad, b.y - pad, b.width + pad * 2, b.height + pad * 2);
         ctx.setLineDash([]);
 
-        if (
-          selectedIds.length === 1 &&
-          !sel.locked &&
-          sel.type !== "pen" &&
-          sel.type !== "marker" &&
-          sel.type !== "line" &&
-          sel.type !== "arrow"
-        ) {
-          const handles = getHandlePositions(b, pad);
-          ctx.fillStyle = "#ffffff";
+        if (selectedIds.length === 1 && !sel.locked) {
+          const rotPos = getRotationHandlePosition(b, pad, 24 / zoom);
+          ctx.beginPath();
+          ctx.moveTo(b.x + b.width / 2, b.y - pad);
+          ctx.lineTo(rotPos.x, rotPos.y);
           ctx.strokeStyle = "#3b82f6";
-          ctx.lineWidth = 1.5 / zoom;
-          for (const pos of Object.values(handles)) {
-            ctx.fillRect(pos.x - hs / 2, pos.y - hs / 2, hs, hs);
-            ctx.strokeRect(pos.x - hs / 2, pos.y - hs / 2, hs, hs);
+          ctx.lineWidth = 1.25 / zoom;
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.arc(rotPos.x, rotPos.y, 5 / zoom, 0, Math.PI * 2);
+          ctx.fillStyle = "#ffffff";
+          ctx.fill();
+          ctx.stroke();
+
+          if (
+            sel.type !== "pen" &&
+            sel.type !== "marker" &&
+            sel.type !== "line" &&
+            sel.type !== "arrow"
+          ) {
+            const handles = getHandlePositions(b, pad);
+            ctx.fillStyle = "#ffffff";
+            ctx.strokeStyle = "#3b82f6";
+            ctx.lineWidth = 1.5 / zoom;
+            for (const pos of Object.values(handles)) {
+              ctx.fillRect(pos.x - hs / 2, pos.y - hs / 2, hs, hs);
+              ctx.strokeRect(pos.x - hs / 2, pos.y - hs / 2, hs, hs);
+            }
           }
         }
         ctx.restore();
@@ -1123,8 +1177,19 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     }
 
     if (tool === "select") {
-      // Check resize handles first on single selected unlocked object
+      // Check rotation handle first on single selected unlocked object
       if (selectedElement && !selectedElement.locked) {
+        if (hitTestRotationHandle(selectedElement, pt, zoom)) {
+          const center = getElementCenter(selectedElement);
+          rotateRef.current = {
+            id: selectedElement.id,
+            center,
+            startAngle: (Math.atan2(pt.y - center.y, pt.x - center.x) * 180) / Math.PI,
+            baseRotation: selectedElement.rotation ?? 0,
+          };
+          setRotateReadout(Math.round(selectedElement.rotation ?? 0));
+          return;
+        }
         const handle = hitTestResizeHandle(selectedElement, pt, zoom);
         if (handle) {
           resizeRef.current = {
@@ -1255,6 +1320,23 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
 
     const pt = toWorld(e.clientX, e.clientY);
 
+    if (rotateRef.current) {
+      const r = rotateRef.current;
+      const curAngle = (Math.atan2(pt.y - r.center.y, pt.x - r.center.x) * 180) / Math.PI;
+      let nextDeg = r.baseRotation + (curAngle - r.startAngle);
+      if (e.shiftKey) {
+        nextDeg = Math.round(nextDeg / 15) * 15;
+      }
+      while (nextDeg > 180) nextDeg -= 360;
+      while (nextDeg < -180) nextDeg += 360;
+      const rounded = Math.round(nextDeg);
+      setRotateReadout(rounded);
+      setElements((prev) =>
+        prev.map((el) => (el.id === r.id ? { ...el, rotation: rounded } : el)),
+      );
+      return;
+    }
+
     if (resizeRef.current) {
       const r = resizeRef.current;
       const resized = resizeElementFromHandle(r.base, r.handle, pt.x - r.startX, pt.y - r.startY);
@@ -1285,8 +1367,12 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
 
     // Dynamic hover cursor for resize handles in Select mode
     if (tool === "select" && selectedElement && !selectedElement.locked && !isDrawingRef.current) {
-      const handle = hitTestResizeHandle(selectedElement, pt, zoom);
-      setHoverCursor(handle ? HANDLE_CURSORS[handle] : null);
+      if (hitTestRotationHandle(selectedElement, pt, zoom)) {
+        setHoverCursor("grab");
+      } else {
+        const handle = hitTestResizeHandle(selectedElement, pt, zoom);
+        setHoverCursor(handle ? HANDLE_CURSORS[handle] : null);
+      }
     } else if (hoverCursor) {
       setHoverCursor(null);
     }
@@ -1403,6 +1489,14 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     holdAnchorRef.current = null;
     if (panStartRef.current) {
       panStartRef.current = null;
+      return;
+    }
+
+    if (rotateRef.current) {
+      rotateRef.current = null;
+      setRotateReadout(null);
+      setUndoStack((stack) => [...stack.slice(-49), elements]);
+      schedulePersist(elements, gridStyle, zoom, offset);
       return;
     }
 
@@ -2073,9 +2167,9 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
               {/* Background / Fill swatch */}
               <button
                 type="button"
-                title="Background / Fill color"
+                title="Background / Fill color (includes Transparent)"
                 aria-label="Background fill color"
-                onClick={() => bgInputRef.current?.click()}
+                onClick={() => setWellPicker((w) => (w === "bg" ? null : "bg"))}
                 className="absolute right-0 bottom-0 h-[18px] w-[18px] rounded-sm border"
                 style={{
                   backgroundColor: fill === "transparent" ? "var(--bg-surface)" : fill,
@@ -2085,19 +2179,23 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                       : undefined,
                   backgroundSize: fill === "transparent" ? "6px 6px" : undefined,
                   backgroundPosition: fill === "transparent" ? "0 0, 3px 3px" : undefined,
-                  borderColor: "var(--text-muted)",
+                  borderColor: wellPicker === "bg" ? "var(--accent)" : "var(--text-muted)",
                 }}
               />
               {/* Foreground / Stroke swatch */}
               <button
                 type="button"
-                title="Foreground / Stroke color"
+                title="Foreground / Stroke color (includes Transparent)"
                 aria-label="Foreground stroke color"
-                onClick={() => fgInputRef.current?.click()}
+                onClick={() => setWellPicker((w) => (w === "fg" ? null : "fg"))}
                 className="absolute top-0 left-0 h-[18px] w-[18px] rounded-sm border"
                 style={{
-                  backgroundColor: stroke,
-                  borderColor: "var(--text-muted)",
+                  backgroundColor: stroke === "transparent" ? "var(--bg-surface)" : stroke,
+                  backgroundImage:
+                    stroke === "transparent"
+                      ? "linear-gradient(135deg, transparent 44%, #ef4444 45%, #ef4444 55%, transparent 56%)"
+                      : undefined,
+                  borderColor: wellPicker === "fg" ? "var(--accent)" : "var(--text-muted)",
                 }}
               />
               {/* Swap button */}
@@ -2199,6 +2297,151 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                 resize: "both",
               }}
             />
+          ) : null}
+
+          {/* Inline FG/BG Color Picker Popover with separate Transparent option & RGB trigger */}
+          {wellPicker ? (
+            <div
+              role="dialog"
+              aria-label={wellPicker === "fg" ? "Foreground color picker" : "Fill color picker"}
+              className="absolute bottom-2 left-2 z-50 flex w-56 flex-col gap-2.5 rounded-xl border p-3 shadow-xl"
+              style={{
+                backgroundColor: "var(--bg-sidebar)",
+                borderColor: "var(--border-strong)",
+              }}
+            >
+              <div className="flex items-center justify-between text-[11px] font-medium" style={{ color: "var(--text-primary)" }}>
+                <span>{wellPicker === "fg" ? "Stroke / Foreground color" : "Fill / Background color"}</span>
+                <button
+                  type="button"
+                  aria-label="Close color picker"
+                  onClick={() => setWellPicker(null)}
+                  style={{ color: "var(--text-muted)" }}
+                >
+                  <X size={12} strokeWidth={1.6} />
+                </button>
+              </div>
+
+              {/* Explicit separate Transparent button */}
+              <button
+                type="button"
+                onClick={() => {
+                  if (wellPicker === "fg") {
+                    setStroke("transparent");
+                    if (selectedElement) updateElementById(selectedElement.id, { stroke: "transparent" });
+                  } else {
+                    setFill("transparent");
+                    if (selectedElement) updateElementById(selectedElement.id, { fill: "transparent" });
+                  }
+                  setWellPicker(null);
+                }}
+                className="flex h-7 w-full items-center justify-center gap-2 rounded-md border text-[11px] font-medium"
+                style={{
+                  borderColor:
+                    (wellPicker === "fg" ? stroke : fill) === "transparent"
+                      ? "var(--accent)"
+                      : "var(--border-subtle)",
+                  backgroundColor: "var(--bg-surface)",
+                  color: "var(--text-primary)",
+                }}
+              >
+                <span
+                  className="h-3.5 w-3.5 rounded-sm border"
+                  style={{
+                    borderColor: "var(--text-muted)",
+                    backgroundImage:
+                      "linear-gradient(45deg, rgba(148,163,184,0.45) 25%, transparent 25%, transparent 75%, rgba(148,163,184,0.45) 75%), linear-gradient(45deg, rgba(148,163,184,0.45) 25%, transparent 25%, transparent 75%, rgba(148,163,184,0.45) 75%)",
+                    backgroundSize: "6px 6px",
+                    backgroundPosition: "0 0, 3px 3px",
+                  }}
+                />
+                <span>Transparent (No {wellPicker === "fg" ? "Stroke" : "Fill"})</span>
+              </button>
+
+              {/* Preset swatches */}
+              <div className="flex flex-wrap gap-1.5">
+                {(wellPicker === "fg" ? STROKE_PALETTE : FILL_PALETTE)
+                  .filter((s) => s !== "transparent")
+                  .map((swatch) => (
+                    <button
+                      key={swatch}
+                      type="button"
+                      onClick={() => {
+                        if (wellPicker === "fg") {
+                          setStroke(swatch);
+                          if (selectedElement) updateElementById(selectedElement.id, { stroke: swatch });
+                        } else {
+                          setFill(swatch);
+                          if (selectedElement) updateElementById(selectedElement.id, { fill: swatch });
+                        }
+                        setWellPicker(null);
+                      }}
+                      className="h-6 w-6 rounded-md border"
+                      style={{
+                        backgroundColor: swatch,
+                        borderColor:
+                          (wellPicker === "fg" ? stroke : fill) === swatch
+                            ? "var(--accent)"
+                            : "var(--border-subtle)",
+                      }}
+                    />
+                  ))}
+              </div>
+
+              {/* Opacity slider (0%..100%) */}
+              <div>
+                <div className="mb-1 flex items-center justify-between text-[10px]">
+                  <span style={{ color: "var(--text-muted)" }}>Opacity</span>
+                  <span className="tabular-nums" style={{ color: "var(--text-secondary)" }}>
+                    {Math.round((selectedElement?.opacity ?? opacity) * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={selectedElement?.opacity ?? opacity}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    setOpacity(val);
+                    if (selectedElement) updateElementById(selectedElement.id, { opacity: val });
+                  }}
+                  className="w-full accent-[#3b82f6]"
+                />
+              </div>
+
+              {/* Native RGB Color Dialog trigger */}
+              <button
+                type="button"
+                onClick={() => {
+                  if (wellPicker === "fg") fgInputRef.current?.click();
+                  else bgInputRef.current?.click();
+                  setWellPicker(null);
+                }}
+                className="h-7 w-full rounded-md border text-[11px] font-medium"
+                style={{
+                  borderColor: "var(--border-subtle)",
+                  backgroundColor: "var(--bg-elevated)",
+                  color: "var(--text-primary)",
+                }}
+              >
+                Custom RGB color…
+              </button>
+            </div>
+          ) : null}
+
+          {rotateReadout !== null ? (
+            <div
+              className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 rounded-full border px-2.5 py-0.5 text-[11px] font-medium tabular-nums"
+              style={{
+                backgroundColor: "var(--bg-elevated)",
+                borderColor: "var(--accent)",
+                color: "var(--accent-text)",
+              }}
+            >
+              {rotateReadout}°
+            </div>
           ) : null}
 
           {/* On-demand PNG Object Library Popover (next to left toolbox) */}
@@ -2597,6 +2840,54 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                           />
                         </label>
                       ))}
+                    </div>
+                    {/* Rotation angle control */}
+                    <div className="mt-1 flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-medium" style={{ color: "var(--text-muted)" }}>
+                          Rotation
+                        </span>
+                        <span className="tabular-nums" style={{ color: "var(--text-secondary)" }}>
+                          {Math.round(selectedElement.rotation ?? 0)}°
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={-180}
+                        max={180}
+                        step={1}
+                        value={Math.round(selectedElement.rotation ?? 0)}
+                        onChange={(e) =>
+                          updateElementById(selectedElement.id, {
+                            rotation: Number(e.target.value),
+                          })
+                        }
+                        className="w-full accent-[#3b82f6]"
+                      />
+                      <div className="flex gap-1">
+                        {([-90, 0, 90] as const).map((deg) => (
+                          <button
+                            key={deg}
+                            type="button"
+                            onClick={() =>
+                              updateElementById(selectedElement.id, {
+                                rotation:
+                                  deg === 0
+                                    ? 0
+                                    : (((selectedElement.rotation ?? 0) + deg + 180) % 360) - 180,
+                              })
+                            }
+                            className="h-6 flex-1 rounded border text-[10px] tabular-nums"
+                            style={{
+                              borderColor: "var(--border-subtle)",
+                              backgroundColor: "var(--bg-surface)",
+                              color: "var(--text-secondary)",
+                            }}
+                          >
+                            {deg === 0 ? "0°" : deg > 0 ? `+${deg}°` : `${deg}°`}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                     <div className="mt-1 grid grid-cols-2 gap-1.5">
                       <button

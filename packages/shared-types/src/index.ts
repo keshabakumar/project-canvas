@@ -195,9 +195,14 @@ export type SaveAutosaveRequest = z.infer<typeof SaveAutosaveRequestSchema>;
 export const OverlayToolSchema = z.enum([
   "pen",
   "highlighter",
+  "line",
   "arrow",
   "rect",
+  "round-rect",
   "ellipse",
+  "diamond",
+  "text",
+  "sticky",
   "eraser",
 ]);
 export type OverlayTool = z.infer<typeof OverlayToolSchema>;

@@ -52,6 +52,7 @@ export interface CanvasElement {
   opacity: number;
   visible?: boolean;
   locked?: boolean;
+  rotation?: number; // degrees around element center
   points?: CanvasPoint[];
   sharp?: boolean;
   text?: string;
@@ -199,6 +200,46 @@ export function getHandlePositions(bounds: Bounds, pad = 0): Record<ResizeHandle
   };
 }
 
+export function getElementCenter(el: CanvasElement): CanvasPoint {
+  const b = getElementBounds(el);
+  return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+}
+
+export function rotatePointAround(
+  pt: CanvasPoint,
+  center: CanvasPoint,
+  angleDeg: number,
+): CanvasPoint {
+  const rad = (angleDeg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const dx = pt.x - center.x;
+  const dy = pt.y - center.y;
+  return {
+    x: center.x + dx * cos - dy * sin,
+    y: center.y + dx * sin + dy * cos,
+  };
+}
+
+export function getRotationHandlePosition(bounds: Bounds, pad = 0, stemOffset = 24): CanvasPoint {
+  return {
+    x: bounds.x + bounds.width / 2,
+    y: bounds.y - pad - stemOffset,
+  };
+}
+
+export function hitTestRotationHandle(
+  el: CanvasElement,
+  pt: CanvasPoint,
+  zoom: number,
+): boolean {
+  const b = getElementBounds(el);
+  const center = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  const localPt = el.rotation ? rotatePointAround(pt, center, -el.rotation) : pt;
+  const handle = getRotationHandlePosition(b, 6 / zoom, 24 / zoom);
+  return Math.hypot(localPt.x - handle.x, localPt.y - handle.y) <= 10 / zoom;
+}
+
 export function hitTestResizeHandle(
   el: CanvasElement,
   pt: CanvasPoint,
@@ -208,10 +249,12 @@ export function hitTestResizeHandle(
     return null;
   }
   const b = getElementBounds(el);
+  const center = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  const localPt = el.rotation ? rotatePointAround(pt, center, -el.rotation) : pt;
   const handles = getHandlePositions(b, 6 / zoom);
   const radius = 8 / zoom;
   for (const [key, pos] of Object.entries(handles) as Array<[ResizeHandle, CanvasPoint]>) {
-    if (Math.abs(pt.x - pos.x) <= radius && Math.abs(pt.y - pos.y) <= radius) {
+    if (Math.abs(localPt.x - pos.x) <= radius && Math.abs(localPt.y - pos.y) <= radius) {
       return key;
     }
   }
@@ -287,16 +330,19 @@ function pointToSegmentDistance(pt: CanvasPoint, a: CanvasPoint, b: CanvasPoint)
 export function hitTestElement(el: CanvasElement, pt: CanvasPoint, tolerance = 8): boolean {
   if (el.visible === false) return false;
 
+  const bCenter = getElementCenter(el);
+  const localPt = el.rotation ? rotatePointAround(pt, bCenter, -el.rotation) : pt;
+
   if ((el.type === "pen" || el.type === "marker") && el.points && el.points.length > 0) {
     const threshold = Math.max(tolerance, el.strokeWidth);
     if (el.points.length === 1) {
       const first = el.points[0]!;
-      return Math.hypot(pt.x - first.x, pt.y - first.y) <= threshold;
+      return Math.hypot(localPt.x - first.x, localPt.y - first.y) <= threshold;
     }
     for (let i = 1; i < el.points.length; i += 1) {
       const a = el.points[i - 1]!;
       const b = el.points[i]!;
-      if (pointToSegmentDistance(pt, a, b) <= threshold) return true;
+      if (pointToSegmentDistance(localPt, a, b) <= threshold) return true;
     }
     return false;
   }
@@ -304,7 +350,7 @@ export function hitTestElement(el: CanvasElement, pt: CanvasPoint, tolerance = 8
   if (el.type === "line" || el.type === "arrow") {
     return (
       pointToSegmentDistance(
-        pt,
+        localPt,
         { x: el.x, y: el.y },
         { x: el.x + el.width, y: el.y + el.height },
       ) <= Math.max(tolerance, el.strokeWidth)
@@ -313,10 +359,10 @@ export function hitTestElement(el: CanvasElement, pt: CanvasPoint, tolerance = 8
 
   const b = getElementBounds(el);
   return (
-    pt.x >= b.x - tolerance &&
-    pt.x <= b.x + b.width + tolerance &&
-    pt.y >= b.y - tolerance &&
-    pt.y <= b.y + b.height + tolerance
+    localPt.x >= b.x - tolerance &&
+    localPt.x <= b.x + b.width + tolerance &&
+    localPt.y >= b.y - tolerance &&
+    localPt.y <= b.y + b.height + tolerance
   );
 }
 
@@ -427,16 +473,16 @@ export function exportSceneToSvg(
 
   const body = visible
     .map((el) => {
+      let inner = "";
       if ((el.type === "pen" || el.type === "marker") && el.points && el.points.length > 0) {
         const d = el.points
           .map((p, idx) => `${idx === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
           .join(" ");
-        return `<path d="${d}" fill="none" stroke="${escapeXml(el.stroke)}" stroke-width="${el.strokeWidth}" stroke-linecap="round" stroke-linejoin="round" opacity="${el.opacity}" />`;
-      }
-      if (el.type === "line" || el.type === "arrow") {
+        inner = `<path d="${d}" fill="none" stroke="${escapeXml(el.stroke)}" stroke-width="${el.strokeWidth}" stroke-linecap="round" stroke-linejoin="round" opacity="${el.opacity}" />`;
+      } else if (el.type === "line" || el.type === "arrow") {
         const x2 = el.x + el.width;
         const y2 = el.y + el.height;
-        let out = `<line x1="${el.x}" y1="${el.y}" x2="${x2}" y2="${y2}" stroke="${escapeXml(el.stroke)}" stroke-width="${el.strokeWidth}" stroke-linecap="round" opacity="${el.opacity}" />`;
+        inner = `<line x1="${el.x}" y1="${el.y}" x2="${x2}" y2="${y2}" stroke="${escapeXml(el.stroke)}" stroke-width="${el.strokeWidth}" stroke-linecap="round" opacity="${el.opacity}" />`;
         if (el.type === "arrow") {
           const angle = Math.atan2(y2 - el.y, x2 - el.x);
           const len = Math.max(10, el.strokeWidth * 4);
@@ -444,39 +490,38 @@ export function exportSceneToSvg(
           const p1y = y2 - len * Math.sin(angle - Math.PI / 6);
           const p2x = x2 - len * Math.cos(angle + Math.PI / 6);
           const p2y = y2 - len * Math.sin(angle + Math.PI / 6);
-          out += `<path d="M ${p1x.toFixed(1)} ${p1y.toFixed(1)} L ${x2} ${y2} L ${p2x.toFixed(1)} ${p2y.toFixed(1)}" fill="none" stroke="${escapeXml(el.stroke)}" stroke-width="${el.strokeWidth}" stroke-linecap="round" stroke-linejoin="round" opacity="${el.opacity}" />`;
+          inner += `<path d="M ${p1x.toFixed(1)} ${p1y.toFixed(1)} L ${x2} ${y2} L ${p2x.toFixed(1)} ${p2y.toFixed(1)}" fill="none" stroke="${escapeXml(el.stroke)}" stroke-width="${el.strokeWidth}" stroke-linecap="round" stroke-linejoin="round" opacity="${el.opacity}" />`;
         }
-        return out;
-      }
-      if (el.type === "rect" || el.type === "round-rect" || el.type === "sticky") {
+      } else if (el.type === "rect" || el.type === "round-rect" || el.type === "sticky") {
         const b = getElementBounds(el);
         const rx = el.type === "round-rect" ? 18 : el.type === "sticky" ? 6 : 2;
         const fill = el.type === "sticky" ? el.fill || "rgba(245, 158, 11, 0.22)" : el.fill;
-        let out = `<rect x="${b.x}" y="${b.y}" width="${b.width}" height="${b.height}" rx="${rx}" fill="${escapeXml(fill)}" stroke="${escapeXml(el.stroke)}" stroke-width="${el.strokeWidth}" opacity="${el.opacity}" />`;
+        inner = `<rect x="${b.x}" y="${b.y}" width="${b.width}" height="${b.height}" rx="${rx}" fill="${escapeXml(fill)}" stroke="${escapeXml(el.stroke)}" stroke-width="${el.strokeWidth}" opacity="${el.opacity}" />`;
         if (el.type === "sticky" && el.text) {
-          out += `<text x="${b.x + 12}" y="${b.y + 24}" font-size="14" font-family="sans-serif" fill="${escapeXml(el.stroke)}">${escapeXml(el.text)}</text>`;
+          inner += `<text x="${b.x + 12}" y="${b.y + 24}" font-size="14" font-family="sans-serif" fill="${escapeXml(el.stroke)}">${escapeXml(el.text)}</text>`;
         }
-        return out;
-      }
-      if (el.type === "diamond") {
+      } else if (el.type === "diamond") {
         const b = getElementBounds(el);
         const mx = b.x + b.width / 2;
         const my = b.y + b.height / 2;
-        return `<polygon points="${mx},${b.y} ${b.x + b.width},${my} ${mx},${b.y + b.height} ${b.x},${my}" fill="${escapeXml(el.fill)}" stroke="${escapeXml(el.stroke)}" stroke-width="${el.strokeWidth}" opacity="${el.opacity}" />`;
-      }
-      if (el.type === "ellipse") {
+        inner = `<polygon points="${mx},${b.y} ${b.x + b.width},${my} ${mx},${b.y + b.height} ${b.x},${my}" fill="${escapeXml(el.fill)}" stroke="${escapeXml(el.stroke)}" stroke-width="${el.strokeWidth}" opacity="${el.opacity}" />`;
+      } else if (el.type === "ellipse") {
         const b = getElementBounds(el);
-        return `<ellipse cx="${b.x + b.width / 2}" cy="${b.y + b.height / 2}" rx="${b.width / 2}" ry="${b.height / 2}" fill="${escapeXml(el.fill)}" stroke="${escapeXml(el.stroke)}" stroke-width="${el.strokeWidth}" opacity="${el.opacity}" />`;
-      }
-      if (el.type === "text" && el.text) {
-        return `<text x="${el.x}" y="${el.y + 18}" font-size="18" font-family="sans-serif" fill="${escapeXml(el.stroke)}" opacity="${el.opacity}">${escapeXml(el.text)}</text>`;
-      }
-      if (el.type === "image" && el.imageDataUrl) {
+        inner = `<ellipse cx="${b.x + b.width / 2}" cy="${b.y + b.height / 2}" rx="${b.width / 2}" ry="${b.height / 2}" fill="${escapeXml(el.fill)}" stroke="${escapeXml(el.stroke)}" stroke-width="${el.strokeWidth}" opacity="${el.opacity}" />`;
+      } else if (el.type === "text" && el.text) {
+        inner = `<text x="${el.x}" y="${el.y + 18}" font-size="18" font-family="sans-serif" fill="${escapeXml(el.stroke)}" opacity="${el.opacity}">${escapeXml(el.text)}</text>`;
+      } else if (el.type === "image" && el.imageDataUrl) {
         const b = getElementBounds(el);
-        return `<image href="${escapeXml(el.imageDataUrl)}" x="${b.x}" y="${b.y}" width="${b.width}" height="${b.height}" opacity="${el.opacity}" />`;
+        inner = `<image href="${escapeXml(el.imageDataUrl)}" x="${b.x}" y="${b.y}" width="${b.width}" height="${b.height}" opacity="${el.opacity}" />`;
       }
-      return "";
+      if (!inner) return "";
+      if (el.rotation) {
+        const c = getElementCenter(el);
+        return `<g transform="rotate(${el.rotation.toFixed(1)} ${c.x.toFixed(1)} ${c.y.toFixed(1)})">${inner}</g>`;
+      }
+      return inner;
     })
+    .filter(Boolean)
     .join("\n  ");
 
   return [

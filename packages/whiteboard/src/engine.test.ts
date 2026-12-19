@@ -7,9 +7,11 @@ import {
   getElementBounds,
   getSelectionBounds,
   hitTestElement,
+  hitTestRotationHandle,
   isDarkHexColor,
   moveElement,
   resizeElementFromHandle,
+  rotatePointAround,
   type CanvasElement,
 } from "./engine";
 
@@ -108,5 +110,14 @@ describe("custom whiteboard engine", () => {
     expect(svg).not.toContain(`x="60" y="40"`);
     expect(isDarkHexColor("#101114")).toBe(true);
     expect(isDarkHexColor("#f7f8fa")).toBe(false);
+  });
+
+  it("rotates SVG output and hit-tests rotated shapes accurately", () => {
+    const rotated: CanvasElement = { ...sampleRect, rotation: 45 };
+    expect(exportSceneToSvg([rotated], "#101114")).toContain(`transform="rotate(45.0 `);
+    const rotatedCenter = rotatePointAround({ x: 170, y: 80 }, { x: 170, y: 125 }, 90);
+    expect(Math.round(rotatedCenter.x)).toBe(215);
+    expect(Math.round(rotatedCenter.y)).toBe(125);
+    expect(hitTestRotationHandle(sampleRect, { x: 170, y: 50 }, 1)).toBe(true);
   });
 });
