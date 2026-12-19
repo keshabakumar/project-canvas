@@ -272,9 +272,15 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
   const [stroke, setStroke] = useState<string>(defaultStroke);
   const [fill, setFill] = useState<string>("transparent");
   const [strokeWidth, setStrokeWidth] = useState<number>(2.5);
+  const [eraserSize, setEraserSize] = useState<number>(14);
   const [opacity, setOpacity] = useState<number>(1);
   const [gridStyle, setGridStyle] = useState<GridStyle>(initialData?.gridStyle ?? "dots");
   const [openPanel, setOpenPanel] = useState<"properties" | "layers" | null>(null);
+  const [toolMenu, setToolMenu] = useState<{
+    tool: CanvasTool;
+    x: number;
+    y: number;
+  } | null>(null);
 
   const [elements, setElements] = useState<CanvasElement[]>(() =>
     parseInitialElements(initialData),
@@ -649,6 +655,20 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
         openImagePicker();
         return;
       }
+      if (key === "[") {
+        if (tool === "eraser") setEraserSize((s) => Math.max(4, s - 4));
+        else setStrokeWidth((w) => Math.max(1, Number((w - 1).toFixed(1))));
+        return;
+      }
+      if (key === "]") {
+        if (tool === "eraser") setEraserSize((s) => Math.min(48, s + 4));
+        else setStrokeWidth((w) => Math.min(32, Number((w + 1).toFixed(1))));
+        return;
+      }
+      if (key === "escape" && toolMenu) {
+        setToolMenu(null);
+        return;
+      }
       const map: Record<string, CanvasTool> = {
         v: "select",
         m: "marquee",
@@ -750,7 +770,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     if (tool === "eraser") {
       isDrawingRef.current = true;
       commitElements((prev) =>
-        prev.filter((el) => el.locked || !hitTestElement(el, pt, 12)),
+        prev.filter((el) => el.locked || !hitTestElement(el, pt, eraserSize)),
       );
       return;
     }
@@ -871,7 +891,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     if (!isDrawingRef.current) return;
 
     if (tool === "eraser") {
-      setElements((prev) => prev.filter((el) => el.locked || !hitTestElement(el, pt, 12)));
+      setElements((prev) => prev.filter((el) => el.locked || !hitTestElement(el, pt, eraserSize)));
       return;
     }
 
@@ -1004,6 +1024,34 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
       return next;
     });
   };
+
+  const openToolContextMenu = (targetTool: CanvasTool, clientX: number, clientY: number) => {
+    setTool(targetTool);
+    const menuWidth = 248;
+    const menuHeight = 320;
+    const clampedX = Math.max(8, Math.min(clientX + 6, window.innerWidth - menuWidth - 12));
+    const clampedY = Math.max(8, Math.min(clientY, window.innerHeight - menuHeight - 12));
+    setToolMenu({ tool: targetTool, x: clampedX, y: clampedY });
+  };
+
+  // Close tool context menu on outside click or Escape
+  useEffect(() => {
+    if (!toolMenu) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[data-tool-context-menu="true"]')) return;
+      setToolMenu(null);
+    };
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setToolMenu(null);
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onEsc);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onEsc);
+    };
+  }, [toolMenu]);
 
   const cursorStyle =
     hoverCursor ??
@@ -1267,9 +1315,13 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                       <button
                         key={item.id}
                         type="button"
-                        title={`${item.label} (${item.shortcut})`}
+                        title={`${item.label} (${item.shortcut}) — Right-click for options`}
                         aria-label={item.label}
                         onClick={() => selectTool(item.id)}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          openToolContextMenu(item.id, e.clientX, e.clientY);
+                        }}
                         className="relative flex h-11 w-full flex-col items-center justify-center gap-0.5 rounded-md px-0.5 transition-colors"
                         style={{
                           backgroundColor: active ? "var(--accent-soft)" : "transparent",
@@ -1355,6 +1407,10 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
             onDoubleClick={handleDoubleClick}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              openToolContextMenu(tool, e.clientX, e.clientY);
+            }}
             onWheel={handleWheel}
             style={{
               width: "100%",
@@ -1845,6 +1901,330 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
           ) : null}
         </div>
       </div>
+
+      {/* Photoshop-style Right-Click Tool Options Context Menu */}
+      {toolMenu ? (
+        <div
+          data-tool-context-menu="true"
+          role="dialog"
+          aria-label={`${toolMenu.tool} options`}
+          style={{
+            position: "fixed",
+            left: toolMenu.x,
+            top: toolMenu.y,
+            width: 248,
+            zIndex: 60,
+            backgroundColor: "var(--bg-sidebar)",
+            borderColor: "var(--border-strong)",
+          }}
+          className="flex flex-col gap-3 rounded-xl border p-3.5 text-[12px]"
+        >
+          <div
+            className="flex items-center justify-between border-b pb-2"
+            style={{ borderColor: "var(--border-subtle)" }}
+          >
+            <span className="font-medium capitalize" style={{ color: "var(--text-primary)" }}>
+              {toolMenu.tool === "pen"
+                ? "Brush / Pen options"
+                : `${toolMenu.tool.replace("-", " ")} options`}
+            </span>
+            <button
+              type="button"
+              aria-label="Close tool options"
+              onClick={() => setToolMenu(null)}
+              style={{ color: "var(--text-muted)" }}
+            >
+              <X size={13} strokeWidth={1.5} />
+            </button>
+          </div>
+
+          {toolMenu.tool === "eraser" ? (
+            <>
+              <div>
+                <div className="mb-1.5 flex items-center justify-between text-[11px]">
+                  <span style={{ color: "var(--text-muted)" }}>Eraser size</span>
+                  <span className="tabular-nums" style={{ color: "var(--text-primary)" }}>
+                    {eraserSize} px
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={4}
+                  max={48}
+                  step={2}
+                  value={eraserSize}
+                  onChange={(e) => setEraserSize(Number(e.target.value))}
+                  className="w-full accent-[#3b82f6]"
+                />
+                <div className="mt-1.5 flex gap-1">
+                  {[6, 12, 20, 32, 44].map((sz) => (
+                    <button
+                      key={sz}
+                      type="button"
+                      onClick={() => setEraserSize(sz)}
+                      className="h-6 flex-1 rounded border text-[10px] tabular-nums"
+                      style={{
+                        borderColor: eraserSize === sz ? "var(--accent)" : "var(--border-subtle)",
+                        backgroundColor:
+                          eraserSize === sz ? "var(--accent-soft)" : "var(--bg-surface)",
+                        color: eraserSize === sz ? "var(--accent-text)" : "var(--text-secondary)",
+                      }}
+                    >
+                      {sz}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  commitElements(() => []);
+                  setSelectedIds([]);
+                  setToolMenu(null);
+                }}
+                className="flex h-7 items-center justify-center gap-1.5 rounded-md border text-[11px]"
+                style={{ borderColor: "var(--border-subtle)", color: "var(--status-danger)" }}
+              >
+                <Trash2 size={12} strokeWidth={1.5} />
+                <span>Clear entire canvas</span>
+              </button>
+            </>
+          ) : (
+            <>
+              {/* Stroke size slider + quick presets for drawing/shape/line tools */}
+              {(toolMenu.tool === "pen" ||
+                toolMenu.tool === "marker" ||
+                toolMenu.tool === "line" ||
+                toolMenu.tool === "arrow" ||
+                toolMenu.tool === "rect" ||
+                toolMenu.tool === "round-rect" ||
+                toolMenu.tool === "ellipse" ||
+                toolMenu.tool === "diamond") ? (
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between text-[11px]">
+                    <span style={{ color: "var(--text-muted)" }}>Stroke size</span>
+                    <span className="tabular-nums" style={{ color: "var(--text-primary)" }}>
+                      {strokeWidth} px
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={1}
+                    max={32}
+                    step={0.5}
+                    value={strokeWidth}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setStrokeWidth(val);
+                      if (selectedElement) updateElementById(selectedElement.id, { strokeWidth: val });
+                    }}
+                    className="w-full accent-[#3b82f6]"
+                  />
+                  {/* Live dot size preview */}
+                  <div
+                    className="my-2 flex h-9 items-center justify-center rounded-md border"
+                    style={{
+                      backgroundColor: "var(--bg-app)",
+                      borderColor: "var(--border-subtle)",
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: Math.min(30, Math.max(2, strokeWidth)),
+                        height: Math.min(30, Math.max(2, strokeWidth)),
+                        borderRadius: "9999px",
+                        backgroundColor: stroke,
+                        opacity: toolMenu.tool === "marker" ? Math.min(0.45, opacity) : opacity,
+                      }}
+                    />
+                  </div>
+                  <div className="flex gap-1">
+                    {[1.5, 2.5, 4, 6, 10, 18].map((w) => (
+                      <button
+                        key={w}
+                        type="button"
+                        onClick={() => {
+                          setStrokeWidth(w);
+                          if (selectedElement) updateElementById(selectedElement.id, { strokeWidth: w });
+                        }}
+                        className="h-6 flex-1 rounded border text-[10px] tabular-nums"
+                        style={{
+                          borderColor: strokeWidth === w ? "var(--accent)" : "var(--border-subtle)",
+                          backgroundColor:
+                            strokeWidth === w ? "var(--accent-soft)" : "var(--bg-surface)",
+                          color: strokeWidth === w ? "var(--accent-text)" : "var(--text-secondary)",
+                        }}
+                      >
+                        {w}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              {/* Opacity */}
+              <div>
+                <div className="mb-1 flex items-center justify-between text-[11px]">
+                  <span style={{ color: "var(--text-muted)" }}>Opacity</span>
+                  <span className="tabular-nums" style={{ color: "var(--text-primary)" }}>
+                    {Math.round(opacity * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0.1}
+                  max={1}
+                  step={0.05}
+                  value={opacity}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    setOpacity(val);
+                    if (selectedElement) updateElementById(selectedElement.id, { opacity: val });
+                  }}
+                  className="w-full accent-[#3b82f6]"
+                />
+              </div>
+
+              {/* Ink / Stroke swatches */}
+              <div>
+                <div className="mb-1.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
+                  Color
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {STROKE_PALETTE.map((swatch) => (
+                    <button
+                      key={swatch}
+                      type="button"
+                      onClick={() => {
+                        setStroke(swatch);
+                        if (selectedElement) updateElementById(selectedElement.id, { stroke: swatch });
+                      }}
+                      className="flex h-6 w-6 items-center justify-center rounded-md border"
+                      style={{
+                        borderColor: stroke === swatch ? "var(--accent)" : "var(--border-subtle)",
+                      }}
+                    >
+                      <span className="h-4 w-4 rounded-sm" style={{ backgroundColor: swatch }} />
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => fgInputRef.current?.click()}
+                    className="h-6 rounded-md border px-1.5 text-[10px]"
+                    style={{ borderColor: "var(--border-subtle)", color: "var(--text-secondary)" }}
+                  >
+                    Custom
+                  </button>
+                </div>
+              </div>
+
+              {/* Fill swatches for shape & note tools */}
+              {(toolMenu.tool === "rect" ||
+                toolMenu.tool === "round-rect" ||
+                toolMenu.tool === "ellipse" ||
+                toolMenu.tool === "diamond" ||
+                toolMenu.tool === "sticky") ? (
+                <div>
+                  <div className="mb-1.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
+                    Fill
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {FILL_PALETTE.map((swatch) => (
+                      <button
+                        key={swatch}
+                        type="button"
+                        onClick={() => {
+                          setFill(swatch);
+                          if (selectedElement) updateElementById(selectedElement.id, { fill: swatch });
+                        }}
+                        className="flex h-6 w-6 items-center justify-center rounded-md border"
+                        style={{
+                          borderColor: fill === swatch ? "var(--accent)" : "var(--border-subtle)",
+                          backgroundColor: swatch === "transparent" ? "transparent" : swatch,
+                        }}
+                      >
+                        {swatch === "transparent" ? (
+                          <span
+                            className="h-px w-4 -rotate-45"
+                            style={{ backgroundColor: "var(--status-danger)" }}
+                          />
+                        ) : null}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              {/* Quick variant switching like Photoshop grouped flyouts */}
+              {toolMenu.tool === "pen" || toolMenu.tool === "marker" ? (
+                <div
+                  className="flex gap-1 border-t pt-2.5"
+                  style={{ borderColor: "var(--border-subtle)" }}
+                >
+                  {(["pen", "marker"] as const).map((variant) => (
+                    <button
+                      key={variant}
+                      type="button"
+                      onClick={() => {
+                        setTool(variant);
+                        setToolMenu({ ...toolMenu, tool: variant });
+                      }}
+                      className="h-7 flex-1 rounded-md border text-[11px] font-medium capitalize"
+                      style={{
+                        borderColor:
+                          tool === variant ? "var(--accent)" : "var(--border-subtle)",
+                        backgroundColor:
+                          tool === variant ? "var(--accent-soft)" : "var(--bg-surface)",
+                        color: tool === variant ? "var(--accent-text)" : "var(--text-secondary)",
+                      }}
+                    >
+                      {variant === "pen" ? "Brush / Pen" : "Marker"}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+
+              {toolMenu.tool === "line" || toolMenu.tool === "arrow" ? (
+                <div
+                  className="flex gap-1 border-t pt-2.5"
+                  style={{ borderColor: "var(--border-subtle)" }}
+                >
+                  {(["line", "arrow"] as const).map((variant) => (
+                    <button
+                      key={variant}
+                      type="button"
+                      onClick={() => {
+                        setTool(variant);
+                        setToolMenu({ ...toolMenu, tool: variant });
+                      }}
+                      className="h-7 flex-1 rounded-md border text-[11px] font-medium capitalize"
+                      style={{
+                        borderColor:
+                          tool === variant ? "var(--accent)" : "var(--border-subtle)",
+                        backgroundColor:
+                          tool === variant ? "var(--accent-soft)" : "var(--bg-surface)",
+                        color: tool === variant ? "var(--accent-text)" : "var(--text-secondary)",
+                      }}
+                    >
+                      {variant}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+
+              <div
+                className="flex items-center justify-between border-t pt-2 text-[10px]"
+                style={{ borderColor: "var(--border-subtle)", color: "var(--text-muted)" }}
+              >
+                <span>Resize shortcut</span>
+                <span>
+                  <span className="keycap">[</span> <span className="keycap">]</span>
+                </span>
+              </div>
+            </>
+          )}
+        </div>
+      ) : null}
     </div>
   );
 });
