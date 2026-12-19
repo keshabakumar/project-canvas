@@ -78,6 +78,21 @@ export function DesktopRibbonHeader(): React.ReactElement {
       { label: "New whiteboard", shortcut: "Ctrl+N", onClick: () => newProject("Untitled Canvas") },
       { label: "Open project (.pcanvas)…", shortcut: "Ctrl+O", onClick: () => void openProjectFile() },
       { label: "Save project", shortcut: "Ctrl+S", onClick: () => void saveActiveProject(), dividerAfter: true },
+      {
+        label: "Export Whiteboard as PNG",
+        onClick: () => {
+          setRoute("whiteboard");
+          window.setTimeout(() => window.dispatchEvent(new CustomEvent("project-canvas:export-png")), 60);
+        },
+      },
+      {
+        label: "Export Whiteboard as SVG",
+        onClick: () => {
+          setRoute("whiteboard");
+          window.setTimeout(() => window.dispatchEvent(new CustomEvent("project-canvas:export-svg")), 60);
+        },
+        dividerAfter: true,
+      },
       { label: "Open PDF document…", onClick: () => void pickPdfDocument() },
       { label: "Recent projects", onClick: () => setRoute("projects") },
     ],

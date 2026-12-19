@@ -18,7 +18,7 @@ export type CanvasTool =
   | "text"
   | "image";
 
-export type GridStyle = "dots" | "lines" | "none";
+export type GridStyle = "dots" | "lines" | "none" | "ruler";
 
 export type ResizeHandle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
 

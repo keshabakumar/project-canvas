@@ -11,7 +11,6 @@ import {
   CircleDashed,
   ClipboardPaste,
   Copy,
-  Download,
   Eraser,
   Eye,
   EyeOff,
@@ -78,6 +77,7 @@ import {
   createObjectItem,
   loadStoredObjects,
   saveStoredObjects,
+  type ObjectCategory,
   type ObjectLibraryItem,
 } from "./object-library";
 
@@ -392,6 +392,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
       ? "rgba(255,255,255,0.09)"
       : "rgba(15,23,42,0.1)";
   const [objectsOpen, setObjectsOpen] = useState<boolean>(false);
+  const [objectCategory, setObjectCategory] = useState<"all" | ObjectCategory>("all");
   const [storedObjects, setStoredObjects] = useState<ObjectLibraryItem[]>(() =>
     loadStoredObjects(),
   );
@@ -677,7 +678,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
       ctx.fillRect(0, 0, width, height);
     }
 
-    if (gridStyle !== "none") {
+    if (gridStyle === "dots" || gridStyle === "lines") {
       const step = 28 * zoom;
       if (step >= 8) {
         const startX = ((offset.x % step) + step) % step;
@@ -703,6 +704,48 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
           }
           ctx.stroke();
         }
+      }
+    } else if (gridStyle === "ruler") {
+      // Engineering graph paper background (minor + major world-space lines)
+      const worldMajor = zoom < 0.45 ? 250 : zoom < 0.85 ? 100 : zoom > 2.2 ? 50 : 100;
+      const worldMinor = worldMajor / 5;
+      const minorStep = worldMinor * zoom;
+      const majorStep = worldMajor * zoom;
+      const isDarkBg = !isBoardTransparent && isDarkHexColor(canvasBg);
+      const minorColor = isDarkBg ? "rgba(255,255,255,0.045)" : "rgba(15,23,42,0.055)";
+      const majorColor = isDarkBg ? "rgba(255,255,255,0.11)" : "rgba(15,23,42,0.13)";
+
+      if (minorStep >= 8) {
+        const sx = ((offset.x % minorStep) + minorStep) % minorStep;
+        const sy = ((offset.y % minorStep) + minorStep) % minorStep;
+        ctx.strokeStyle = minorColor;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let x = sx; x < width; x += minorStep) {
+          ctx.moveTo(Math.round(x) + 0.5, 0);
+          ctx.lineTo(Math.round(x) + 0.5, height);
+        }
+        for (let y = sy; y < height; y += minorStep) {
+          ctx.moveTo(0, Math.round(y) + 0.5);
+          ctx.lineTo(width, Math.round(y) + 0.5);
+        }
+        ctx.stroke();
+      }
+      if (majorStep >= 24) {
+        const sx = ((offset.x % majorStep) + majorStep) % majorStep;
+        const sy = ((offset.y % majorStep) + majorStep) % majorStep;
+        ctx.strokeStyle = majorColor;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let x = sx; x < width; x += majorStep) {
+          ctx.moveTo(Math.round(x) + 0.5, 0);
+          ctx.lineTo(Math.round(x) + 0.5, height);
+        }
+        for (let y = sy; y < height; y += majorStep) {
+          ctx.moveTo(0, Math.round(y) + 0.5);
+          ctx.lineTo(width, Math.round(y) + 0.5);
+        }
+        ctx.stroke();
       }
     }
 
@@ -796,8 +839,95 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
       ctx.restore();
     }
 
+    if (gridStyle === "ruler") {
+      // Draw screen-space top & left engineering rulers synced to world offset & zoom
+      const rulerTop = 20;
+      const rulerLeft = 24;
+      const isDarkBg = !isBoardTransparent && isDarkHexColor(canvasBg);
+      const rulerBg = isDarkBg ? "rgba(22, 24, 29, 0.92)" : "rgba(241, 245, 249, 0.94)";
+      const rulerBorder = isDarkBg ? "rgba(255, 255, 255, 0.14)" : "rgba(15, 23, 42, 0.16)";
+      const rulerTick = isDarkBg ? "rgba(226, 232, 240, 0.55)" : "rgba(30, 41, 59, 0.55)";
+      const rulerText = isDarkBg ? "rgba(203, 213, 225, 0.85)" : "rgba(51, 65, 85, 0.9)";
+
+      const worldMajor = zoom < 0.45 ? 250 : zoom < 0.85 ? 100 : zoom > 2.2 ? 50 : 100;
+      const worldMinor = worldMajor / 5;
+
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      // Strips
+      ctx.fillStyle = rulerBg;
+      ctx.fillRect(0, 0, width, rulerTop);
+      ctx.fillRect(0, rulerTop, rulerLeft, height - rulerTop);
+
+      // Borders
+      ctx.strokeStyle = rulerBorder;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, rulerTop + 0.5);
+      ctx.lineTo(width, rulerTop + 0.5);
+      ctx.moveTo(rulerLeft + 0.5, 0);
+      ctx.lineTo(rulerLeft + 0.5, height);
+      ctx.stroke();
+
+      // Horizontal ticks & labels
+      ctx.fillStyle = rulerText;
+      ctx.strokeStyle = rulerTick;
+      ctx.font = "500 9px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.textBaseline = "top";
+      ctx.textAlign = "left";
+      const startWX = Math.floor(-offset.x / zoom / worldMinor) * worldMinor;
+      const endWX = Math.ceil((width - offset.x) / zoom / worldMinor) * worldMinor;
+      ctx.beginPath();
+      for (let wx = startWX; wx <= endWX; wx += worldMinor) {
+        const sx = wx * zoom + offset.x;
+        if (sx < rulerLeft || sx > width) continue;
+        const isMajor = Math.abs(Math.round(wx / worldMajor) * worldMajor - wx) < 0.01;
+        const tickH = isMajor ? 10 : 4;
+        ctx.moveTo(Math.round(sx) + 0.5, rulerTop - tickH);
+        ctx.lineTo(Math.round(sx) + 0.5, rulerTop);
+        if (isMajor) {
+          ctx.fillText(String(Math.round(wx)), sx + 3, 2);
+        }
+      }
+      ctx.stroke();
+
+      // Vertical ticks & labels
+      const startWY = Math.floor(-offset.y / zoom / worldMinor) * worldMinor;
+      const endWY = Math.ceil((height - offset.y) / zoom / worldMinor) * worldMinor;
+      ctx.beginPath();
+      for (let wy = startWY; wy <= endWY; wy += worldMinor) {
+        const sy = wy * zoom + offset.y;
+        if (sy < rulerTop || sy > height) continue;
+        const isMajor = Math.abs(Math.round(wy / worldMajor) * worldMajor - wy) < 0.01;
+        const tickW = isMajor ? 10 : 4;
+        ctx.moveTo(rulerLeft - tickW, Math.round(sy) + 0.5);
+        ctx.lineTo(rulerLeft, Math.round(sy) + 0.5);
+        if (isMajor) {
+          ctx.save();
+          ctx.translate(2, sy + 3);
+          ctx.rotate(-Math.PI / 2);
+          ctx.textAlign = "right";
+          ctx.fillText(String(Math.round(wy)), 0, 0);
+          ctx.restore();
+        }
+      }
+      ctx.stroke();
+
+      // Corner box
+      ctx.fillStyle = rulerBg;
+      ctx.fillRect(0, 0, rulerLeft, rulerTop);
+      ctx.fillStyle = rulerText;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = "600 8px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.fillText("px", rulerLeft / 2, rulerTop / 2 + 0.5);
+
+      ctx.restore();
+    }
+
     ctx.restore();
-  }, [canvasBg, elements, gridColor, gridStyle, offset.x, offset.y, selectedIds, zoom]);
+  }, [canvasBg, elements, gridColor, gridStyle, isBoardTransparent, offset.x, offset.y, selectedIds, zoom]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -904,21 +1034,33 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     e.target.value = "";
     if (!file) return;
     const reader = new FileReader();
+    reader.onerror = () => {
+      setObjectNotice("Could not read this image file");
+      window.setTimeout(() => setObjectNotice(null), 2600);
+    };
     reader.onload = () => {
       const dataUrl = typeof reader.result === "string" ? reader.result : null;
       if (!dataUrl) return;
-      // Save uploaded PNG/image into persistent Object Library so it appears under Objects
-      const item = createObjectItem(file.name, dataUrl);
-      const next = [item, ...storedObjects];
-      const saved = saveStoredObjects(next);
-      setStoredObjects(next);
-      setObjectNotice(
-        saved
-          ? `Saved "${item.name}" to Objects`
-          : "Added to canvas (too large for persistent storage)",
-      );
-      window.setTimeout(() => setObjectNotice(null), 2600);
-      placeImageOnCanvas(item.name, dataUrl);
+      // Validate browser can decode the image format (PNG, JPG, WebP, GIF, SVG, BMP, AVIF, ICO, etc.)
+      const probe = new Image();
+      probe.onload = () => {
+        const item = createObjectItem(file.name, dataUrl);
+        const next = [item, ...storedObjects];
+        const saved = saveStoredObjects(next);
+        setStoredObjects(next);
+        setObjectNotice(
+          saved
+            ? `Saved "${item.name}" to Objects`
+            : "Added to canvas (too large for persistent storage)",
+        );
+        window.setTimeout(() => setObjectNotice(null), 2600);
+        placeImageOnCanvas(item.name, dataUrl);
+      };
+      probe.onerror = () => {
+        setObjectNotice(`Format not supported by renderer: ${file.name.split(".").pop() || "image"}`);
+        window.setTimeout(() => setObjectNotice(null), 3200);
+      };
+      probe.src = dataUrl;
     };
     reader.readAsDataURL(file);
   };
@@ -1646,7 +1788,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     URL.revokeObjectURL(url);
   };
 
-  const handleExportPng = () => {
+  const handleExportPng = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const url = canvas.toDataURL("image/png");
@@ -1654,7 +1796,20 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     a.href = url;
     a.download = "project-canvas.png";
     a.click();
-  };
+  }, []);
+
+  const handleExportSvgRef = useRef(handleExportSvg);
+  handleExportSvgRef.current = handleExportSvg;
+  useEffect(() => {
+    const onPng = () => handleExportPng();
+    const onSvg = () => handleExportSvgRef.current();
+    window.addEventListener("project-canvas:export-png", onPng);
+    window.addEventListener("project-canvas:export-svg", onSvg);
+    return () => {
+      window.removeEventListener("project-canvas:export-png", onPng);
+      window.removeEventListener("project-canvas:export-svg", onSvg);
+    };
+  }, [handleExportPng]);
 
   const updateElementById = (id: string, patch: Partial<CanvasElement>) => {
     commitElements((prev) => prev.map((el) => (el.id === id ? { ...el, ...patch } : el)));
@@ -1785,7 +1940,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/png,image/jpeg,image/webp,image/svg+xml"
+        accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.bmp,.svg,.ico,.tif,.tiff,.avif,.heic,.heif,.jfif"
         className="hidden"
         onChange={handleImageFilePicked}
       />
@@ -1846,21 +2001,28 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
             className="flex rounded border p-0.5 text-[10px]"
             style={{ borderColor: "var(--border-subtle)", backgroundColor: "var(--bg-elevated)" }}
           >
-            {(["dots", "lines", "none"] as const).map((style) => (
+            {(
+              [
+                { id: "dots", label: "Dots" },
+                { id: "lines", label: "Lines" },
+                { id: "none", label: "Plain" },
+                { id: "ruler", label: "Ruler" },
+              ] as const
+            ).map((item) => (
               <button
-                key={style}
+                key={item.id}
                 type="button"
                 onClick={() => {
-                  setGridStyle(style);
-                  schedulePersist(elements, style, zoom, offset);
+                  setGridStyle(item.id);
+                  schedulePersist(elements, item.id, zoom, offset);
                 }}
-                className="h-[18px] rounded px-1.5 capitalize leading-none"
+                className="h-[18px] rounded px-1.5 leading-none"
                 style={{
-                  backgroundColor: gridStyle === style ? "var(--bg-surface)" : "transparent",
-                  color: gridStyle === style ? "var(--text-primary)" : "var(--text-muted)",
+                  backgroundColor: gridStyle === item.id ? "var(--bg-surface)" : "transparent",
+                  color: gridStyle === item.id ? "var(--text-primary)" : "var(--text-muted)",
                 }}
               >
-                {style}
+                {item.label}
               </button>
             ))}
           </div>
@@ -2002,7 +2164,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
             aria-pressed={autoShape}
             title={
               autoShape
-                ? "Auto-correct shapes ON — draw a circle, triangle, rect, diamond or line and hold pen still for a second"
+                ? "Auto-correct shapes ON — draw a circle, triangle, rect, diamond, line, or straight/curved arrow and hold pen still for a second"
                 : "Auto-correct shapes OFF — pure freehand drawing"
             }
             className="flex h-6 items-center gap-1 rounded border px-1.5 text-[11px] font-medium"
@@ -2014,46 +2176,6 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
           >
             <Wand2 size={11} strokeWidth={1.6} />
             <span>Auto</span>
-          </button>
-          <button
-            type="button"
-            onClick={openImagePicker}
-            title="Upload PNG / image and store it in Objects library"
-            className="flex h-6 items-center gap-1 rounded border px-1.5 text-[11px] font-medium"
-            style={{
-              borderColor: "var(--accent)",
-              color: "var(--accent-text)",
-              backgroundColor: "var(--accent-soft)",
-            }}
-          >
-            <Upload size={11} strokeWidth={1.6} />
-            <span>Object</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleExportPng}
-            className="flex h-6 items-center gap-1 rounded border px-1.5 text-[11px] font-medium"
-            style={{
-              borderColor: "var(--border-subtle)",
-              color: "var(--text-primary)",
-              backgroundColor: "var(--bg-surface)",
-            }}
-          >
-            <Download size={11} strokeWidth={1.5} />
-            <span>PNG</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleExportSvg}
-            className="flex h-6 items-center gap-1 rounded border px-1.5 text-[11px] font-medium"
-            style={{
-              borderColor: "var(--border-subtle)",
-              color: "var(--text-primary)",
-              backgroundColor: "var(--bg-surface)",
-            }}
-          >
-            <Download size={11} strokeWidth={1.5} />
-            <span>SVG</span>
           </button>
           <button
             type="button"
@@ -2187,7 +2309,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
             </button>
             <button
               type="button"
-              title="Upload PNG / image to Objects (G)"
+              title="Upload image — PNG, JPG, WebP, GIF, SVG, BMP, AVIF, ICO, TIFF, HEIC (G)"
               aria-label="Upload object image"
               onClick={openImagePicker}
               className="flex h-[19px] w-[26px] shrink-0 items-center justify-center rounded transition-colors"
@@ -2488,7 +2610,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
             <div
               role="dialog"
               aria-label="Objects library"
-              className="absolute top-2 left-2 flex max-h-[calc(100%-16px)] w-64 flex-col overflow-hidden rounded-xl border shadow-lg"
+              className="absolute top-2 left-2 flex max-h-[calc(100%-16px)] w-72 flex-col overflow-hidden rounded-xl border shadow-lg"
               style={{
                 backgroundColor: "var(--bg-sidebar)",
                 borderColor: "var(--border-strong)",
@@ -2505,6 +2627,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                   <button
                     type="button"
                     onClick={openImagePicker}
+                    title="Upload any image format (PNG, JPG, WebP, GIF, SVG, BMP, AVIF, ICO, TIFF…)"
                     className="flex h-5 items-center gap-1 rounded px-1.5 text-[10px] font-medium"
                     style={{
                       backgroundColor: "var(--accent-soft)",
@@ -2524,6 +2647,39 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                     <X size={12} strokeWidth={1.5} />
                   </button>
                 </div>
+              </div>
+
+              {/* Category filter tabs */}
+              <div
+                className="flex shrink-0 items-center gap-1 border-b px-2 py-1.5"
+                style={{ borderColor: "var(--border-subtle)" }}
+              >
+                {(
+                  [
+                    { id: "all", label: "All" },
+                    { id: "network", label: "Network" },
+                    { id: "security", label: "Security" },
+                    { id: "devices", label: "Devices" },
+                    { id: "general", label: "Misc" },
+                  ] as const
+                ).map((cat) => {
+                  const active = objectCategory === cat.id;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setObjectCategory(cat.id)}
+                      className="h-5 flex-1 rounded px-1 text-[9.5px] font-medium transition-colors"
+                      style={{
+                        backgroundColor: active ? "var(--accent-soft)" : "transparent",
+                        color: active ? "var(--accent-text)" : "var(--text-muted)",
+                        border: active ? "1px solid var(--accent)" : "1px solid transparent",
+                      }}
+                    >
+                      {cat.label}
+                    </button>
+                  );
+                })}
               </div>
 
               <div className="flex-1 overflow-y-auto p-2">
@@ -2579,13 +2735,15 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                     Starter PNGs
                   </div>
                   <div className="grid grid-cols-4 gap-1.5">
-                    {BUILT_IN_OBJECTS.map((item) => (
+                    {BUILT_IN_OBJECTS.filter(
+                      (item) => objectCategory === "all" || item.category === objectCategory,
+                    ).map((item) => (
                       <button
                         key={item.id}
                         type="button"
                         title={`Place ${item.name}`}
                         onClick={() => placeImageOnCanvas(item.name, item.dataUrl)}
-                        className="flex h-12 w-full flex-col items-center justify-center gap-0.5 rounded-md border p-1 transition-colors hover:border-[#3b82f6]"
+                        className="flex h-14 w-full flex-col items-center justify-center gap-0.5 rounded-md border p-1 transition-colors hover:border-[#3b82f6]"
                         style={{
                           backgroundColor: "var(--bg-surface)",
                           borderColor: "var(--border-subtle)",
@@ -2594,10 +2752,10 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                         <img
                           src={item.dataUrl}
                           alt={item.name}
-                          className="h-6 w-6 object-contain"
+                          className="h-7 w-7 object-contain"
                         />
                         <span
-                          className="w-full truncate text-center text-[9px] leading-none"
+                          className="w-full truncate text-center text-[8.5px] leading-none"
                           style={{ color: "var(--text-muted)" }}
                         >
                           {item.name}
