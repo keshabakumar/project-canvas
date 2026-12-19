@@ -40,11 +40,11 @@ const RIBBON_TABS: Array<{
 }> = [
   { id: "home", label: "Home", icon: Home },
   { id: "whiteboard", label: "Whiteboard", icon: PenTool },
-  { id: "overlay", label: "Screen Annotate", icon: SquareMousePointer },
+  { id: "overlay", label: "Annotate", icon: SquareMousePointer },
   { id: "network", label: "Network", icon: Network },
   { id: "pdf", label: "PDF", icon: FileText },
   { id: "presentation", label: "Present", icon: Presentation },
-  { id: "recordings", label: "Recordings", icon: Video },
+  { id: "recordings", label: "Record", icon: Video },
   { id: "projects", label: "Projects", icon: FolderOpen },
   { id: "assets", label: "Templates", icon: LayoutGrid },
   { id: "settings", label: "Settings", icon: Settings },
@@ -59,16 +59,17 @@ function RibbonGroup({
 }): React.ReactElement {
   return (
     <div
-      className="flex h-full shrink-0 flex-col justify-between border-r px-3 py-1"
+      className="flex h-full shrink-0 items-center gap-1 border-r px-2"
       style={{ borderColor: "var(--border-subtle)" }}
+      title={label}
     >
-      <div className="flex flex-1 items-center gap-1">{children}</div>
-      <div
-        className="text-center text-[10px] leading-none"
+      <span
+        className="mr-0.5 hidden text-[10px] font-medium uppercase tracking-wide lg:inline"
         style={{ color: "var(--text-muted)" }}
       >
         {label}
-      </div>
+      </span>
+      {children}
     </div>
   );
 }
@@ -93,7 +94,7 @@ function RibbonButton({
       type="button"
       onClick={onClick}
       title={title ?? label}
-      className="flex h-10 min-w-[54px] flex-col items-center justify-center gap-0.5 rounded-md px-2 text-[11px] transition-colors"
+      className="flex h-6 items-center gap-1 rounded px-2 text-[11px] transition-colors"
       style={{
         backgroundColor: primary
           ? "var(--accent)"
@@ -108,7 +109,7 @@ function RibbonButton({
         border: active && !primary ? "1px solid var(--accent)" : "1px solid transparent",
       }}
     >
-      <Icon size={15} strokeWidth={1.5} />
+      <Icon size={13} strokeWidth={1.5} />
       <span className="leading-none whitespace-nowrap">{label}</span>
     </button>
   );
@@ -127,7 +128,7 @@ export function DesktopRibbonHeader(): React.ReactElement {
   const displays = useAppStore((s) => s.displays);
 
   const [openMenu, setOpenMenu] = useState<string | null>(null);
-  const [ribbonCollapsed, setRibbonCollapsed] = useState(false);
+  const [ribbonCollapsed, setRibbonCollapsed] = useState(true);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -207,30 +208,21 @@ export function DesktopRibbonHeader(): React.ReactElement {
         borderColor: "var(--border-subtle)",
       }}
     >
-      {/* Row 1: Classic Desktop Menu Bar */}
-      <div
-        ref={menuContainerRef}
-        className="flex h-8 items-center justify-between gap-3 border-b px-3"
-        style={{ borderColor: "var(--border-subtle)" }}
-      >
-        <div className="flex items-center gap-1">
-          {/* Brand mark */}
-          <div className="mr-2 flex items-center gap-2">
-            <div
-              className="flex h-5 w-5 items-center justify-center rounded"
-              style={{ backgroundColor: "var(--accent)", color: "#ffffff" }}
-            >
-              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <rect x="2.25" y="2.25" width="7" height="7" rx="1.5" stroke="currentColor" strokeWidth="1.6" />
-                <path d="M6.75 13.75H12.25C13.0784 13.75 13.75 13.0784 13.75 12.25V6.75" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-              </svg>
-            </div>
-            <span className="text-[12px] font-medium" style={{ color: "var(--text-primary)" }}>
-              Project Canvas
-            </span>
+      {/* Row 1: Unified Compact Menu + Navigation Bar (36px) */}
+      <div className="flex h-9 items-center gap-2 px-2">
+        {/* Brand + Classic Desktop Menu Dropdowns (outside overflow-x container so menus never clip) */}
+        <div ref={menuContainerRef} className="flex shrink-0 items-center gap-0.5">
+          <div
+            className="mr-1.5 flex h-5 w-5 shrink-0 items-center justify-center rounded"
+            style={{ backgroundColor: "var(--accent)", color: "#ffffff" }}
+            title="Project Canvas"
+          >
+            <svg width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <rect x="2.25" y="2.25" width="7" height="7" rx="1.5" stroke="currentColor" strokeWidth="1.6" />
+              <path d="M6.75 13.75H12.25C13.0784 13.75 13.75 13.0784 13.75 12.25V6.75" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+            </svg>
           </div>
 
-          {/* Menu dropdowns */}
           {Object.entries(menus).map(([menuName, items]) => {
             const isOpen = openMenu === menuName;
             return (
@@ -238,7 +230,7 @@ export function DesktopRibbonHeader(): React.ReactElement {
                 <button
                   type="button"
                   onClick={() => setOpenMenu((m) => (m === menuName ? null : menuName))}
-                  className="h-6 rounded px-2 text-[12px] transition-colors"
+                  className="h-6 rounded px-1.5 text-[11px] font-medium transition-colors"
                   style={{
                     backgroundColor: isOpen ? "var(--bg-active)" : "transparent",
                     color: isOpen ? "var(--text-primary)" : "var(--text-secondary)",
@@ -250,7 +242,7 @@ export function DesktopRibbonHeader(): React.ReactElement {
                 {isOpen ? (
                   <div
                     role="menu"
-                    className="absolute top-7 left-0 z-50 w-56 rounded-lg border py-1"
+                    className="absolute top-full left-0 z-50 mt-1 w-56 rounded-lg border py-1 shadow-lg"
                     style={{
                       backgroundColor: "var(--bg-surface)",
                       borderColor: "var(--border-strong)",
@@ -290,27 +282,73 @@ export function DesktopRibbonHeader(): React.ReactElement {
           })}
         </div>
 
-        {/* Center active document title */}
-        <div className="hidden min-w-0 items-center gap-2 sm:flex">
-          <input
-            type="text"
-            value={project.manifest.name}
-            onChange={(e) => renameProject(e.target.value)}
-            aria-label="Project name"
-            className="h-6 w-48 rounded border border-transparent bg-transparent px-2 text-center text-[12px] font-medium focus:outline-none"
-            style={{ color: "var(--text-primary)" }}
-          />
-          {isDirty ? (
-            <span className="text-[11px]" style={{ color: "var(--status-warn)" }}>
-              • Unsaved
-            </span>
-          ) : null}
-        </div>
+        <span
+          className="h-4 w-px shrink-0"
+          style={{ backgroundColor: "var(--border-subtle)" }}
+        />
 
-        {/* Right quick status & theme */}
-        <div className="flex items-center gap-2">
+        {/* Inline Horizontal Navigation Tabs */}
+        <nav
+          aria-label="Main navigation"
+          className="flex h-full min-w-0 flex-1 items-center gap-0.5 overflow-x-auto"
+        >
+          {RIBBON_TABS.map((tab) => {
+            const Icon = tab.icon;
+            const active = activeRoute === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setRoute(tab.id)}
+                className="flex h-7 shrink-0 items-center gap-1 rounded px-2 text-[11px] transition-colors whitespace-nowrap"
+                style={{
+                  backgroundColor: active ? "var(--accent-soft)" : "transparent",
+                  color: active ? "var(--accent-text)" : "var(--text-secondary)",
+                  fontWeight: active ? 500 : 400,
+                  border: active ? "1px solid var(--accent)" : "1px solid transparent",
+                }}
+              >
+                <Icon size={13} strokeWidth={1.5} />
+                <span>{tab.label}</span>
+                {tab.id === "overlay" && isOverlayActive ? (
+                  <span
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{ backgroundColor: "var(--accent)" }}
+                  />
+                ) : null}
+              </button>
+            );
+          })}
+        </nav>
+
+        <span
+          className="h-4 w-px shrink-0"
+          style={{ backgroundColor: "var(--border-subtle)" }}
+        />
+
+        {/* Right compact status, theme, and collapsible ribbon toggle */}
+        <div className="flex shrink-0 items-center gap-1.5">
+          <div className="hidden items-center gap-1 xl:flex">
+            <input
+              type="text"
+              value={project.manifest.name}
+              onChange={(e) => renameProject(e.target.value)}
+              aria-label="Project name"
+              className="h-6 w-32 rounded border border-transparent bg-transparent px-1.5 text-right text-[11px] font-medium focus:outline-none"
+              style={{ color: "var(--text-primary)" }}
+            />
+            {isDirty ? (
+              <span
+                className="h-1.5 w-1.5 shrink-0 rounded-full"
+                title="Unsaved changes"
+                style={{ backgroundColor: "var(--status-warn)" }}
+              />
+            ) : null}
+          </div>
+
           <span
-            className="hidden items-center gap-1.5 text-[11px] md:flex"
+            className="hidden items-center gap-1 text-[10px] lg:flex"
+            title="Local storage active"
             style={{ color: "var(--text-muted)" }}
           >
             <span
@@ -319,6 +357,7 @@ export function DesktopRibbonHeader(): React.ReactElement {
             />
             Local
           </span>
+
           <button
             type="button"
             onClick={toggleTheme}
@@ -328,66 +367,37 @@ export function DesktopRibbonHeader(): React.ReactElement {
           >
             {theme === "dark" ? <Sun size={13} strokeWidth={1.5} /> : <Moon size={13} strokeWidth={1.5} />}
           </button>
+
           <button
             type="button"
             onClick={() => setRibbonCollapsed((c) => !c)}
-            title={ribbonCollapsed ? "Show ribbon" : "Hide ribbon"}
-            className="flex h-6 w-6 items-center justify-center rounded"
-            style={{ color: "var(--text-secondary)" }}
+            title={ribbonCollapsed ? "Expand command ribbon" : "Collapse command ribbon"}
+            aria-expanded={!ribbonCollapsed}
+            className="flex h-6 items-center gap-1 rounded border px-1.5 text-[11px] transition-colors"
+            style={{
+              borderColor: !ribbonCollapsed ? "var(--accent)" : "var(--border-subtle)",
+              backgroundColor: !ribbonCollapsed ? "var(--accent-soft)" : "var(--bg-surface)",
+              color: !ribbonCollapsed ? "var(--accent-text)" : "var(--text-secondary)",
+            }}
           >
+            <span className="leading-none">Ribbon</span>
             {ribbonCollapsed ? (
-              <ChevronDown size={13} strokeWidth={1.5} />
+              <ChevronDown size={12} strokeWidth={1.5} />
             ) : (
-              <ChevronUp size={13} strokeWidth={1.5} />
+              <ChevronUp size={12} strokeWidth={1.5} />
             )}
           </button>
         </div>
       </div>
 
-      {/* Row 2: Horizontal Navigation Bar (Ribbon Tabs) */}
-      <nav
-        aria-label="Main navigation"
-        className="flex h-9 items-end gap-0.5 overflow-x-auto border-b px-2"
-        style={{
-          borderColor: "var(--border-subtle)",
-          backgroundColor: "var(--bg-sidebar)",
-        }}
-      >
-        {RIBBON_TABS.map((tab) => {
-          const Icon = tab.icon;
-          const active = activeRoute === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setRoute(tab.id)}
-              className="flex h-8 shrink-0 items-center gap-1.5 rounded-t-md border border-b-0 px-3 text-[12px] transition-colors whitespace-nowrap"
-              style={{
-                backgroundColor: active ? "var(--bg-surface)" : "transparent",
-                borderColor: active ? "var(--border-subtle)" : "transparent",
-                color: active ? "var(--accent-text)" : "var(--text-secondary)",
-                fontWeight: active ? 500 : 400,
-                marginBottom: active ? -1 : 0,
-              }}
-            >
-              <Icon size={14} strokeWidth={1.5} />
-              <span>{tab.label}</span>
-              {tab.id === "overlay" && isOverlayActive ? (
-                <span
-                  className="h-1.5 w-1.5 rounded-full"
-                  style={{ backgroundColor: "var(--accent)" }}
-                />
-              ) : null}
-            </button>
-          );
-        })}
-      </nav>
-
-      {/* Row 3: Compact Command Ribbon (collapsible) */}
+      {/* Row 2: Slim Collapsible Command Ribbon (34px, closed by default) */}
       {!ribbonCollapsed ? (
         <div
-          className="flex h-[62px] items-stretch overflow-x-auto px-1"
-          style={{ backgroundColor: "var(--bg-surface)" }}
+          className="flex h-[34px] items-center overflow-x-auto border-t px-1"
+          style={{
+            backgroundColor: "var(--bg-surface)",
+            borderColor: "var(--border-subtle)",
+          }}
         >
           <RibbonGroup label="Project">
             <RibbonButton icon={FilePlus2} label="New" onClick={() => newProject("Untitled Canvas")} />
@@ -454,7 +464,7 @@ export function DesktopRibbonHeader(): React.ReactElement {
           </RibbonGroup>
 
           <div
-            className="ml-auto flex shrink-0 items-center gap-4 px-4 text-[11px] tabular-nums"
+            className="ml-auto flex shrink-0 items-center gap-3 px-3 text-[10px] tabular-nums"
             style={{ color: "var(--text-muted)" }}
           >
             <span>

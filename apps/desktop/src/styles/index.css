@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@source "../../../../packages/whiteboard/src";
+@source "../../../../packages/ui/src";
 
 :root,
 [data-theme="dark"] {

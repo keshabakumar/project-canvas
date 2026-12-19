@@ -1102,22 +1102,22 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
 
       {/* Top Studio Options Bar (like Photoshop's Tool Options Strip) */}
       <div
-        className="flex h-10 shrink-0 items-center justify-between gap-2 border-b px-3"
+        className="flex h-8 shrink-0 items-center justify-between gap-2 border-b px-2.5"
         style={{
           backgroundColor: "var(--bg-sidebar)",
           borderColor: "var(--border-subtle)",
         }}
       >
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1">
           <button
             type="button"
             disabled={undoStack.length === 0}
             onClick={handleUndo}
             title="Undo (Ctrl+Z)"
-            className="flex h-7 items-center gap-1 rounded-md px-2 text-[12px] disabled:opacity-35"
+            className="flex h-6 items-center gap-1 rounded px-1.5 text-[11px] disabled:opacity-35"
             style={{ color: "var(--text-secondary)" }}
           >
-            <RotateCcw size={13} strokeWidth={1.5} />
+            <RotateCcw size={12} strokeWidth={1.5} />
             <span>Undo</span>
           </button>
           <button
@@ -1125,17 +1125,17 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
             disabled={redoStack.length === 0}
             onClick={handleRedo}
             title="Redo (Ctrl+Shift+Z)"
-            className="flex h-7 items-center gap-1 rounded-md px-2 text-[12px] disabled:opacity-35"
+            className="flex h-6 items-center gap-1 rounded px-1.5 text-[11px] disabled:opacity-35"
             style={{ color: "var(--text-secondary)" }}
           >
-            <RotateCw size={13} strokeWidth={1.5} />
+            <RotateCw size={12} strokeWidth={1.5} />
             <span>Redo</span>
           </button>
-          <span className="mx-1 h-4 w-px" style={{ backgroundColor: "var(--border-subtle)" }} />
+          <span className="mx-0.5 h-3.5 w-px" style={{ backgroundColor: "var(--border-subtle)" }} />
           <span className="px-1 text-[11px] font-medium capitalize" style={{ color: "var(--text-muted)" }}>
-            Tool: {tool.replace("-", " ")}
+            {tool.replace("-", " ")}
           </span>
-          <span className="mx-1 h-4 w-px" style={{ backgroundColor: "var(--border-subtle)" }} />
+          <span className="mx-0.5 h-3.5 w-px" style={{ backgroundColor: "var(--border-subtle)" }} />
           <button
             type="button"
             onClick={() => {
@@ -1143,17 +1143,17 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
               setSelectedIds([]);
             }}
             title="Clear canvas"
-            className="flex h-7 items-center gap-1 rounded-md px-2 text-[12px]"
+            className="flex h-6 items-center gap-1 rounded px-1.5 text-[11px]"
             style={{ color: "var(--text-secondary)" }}
           >
-            <Trash2 size={13} strokeWidth={1.5} />
+            <Trash2 size={12} strokeWidth={1.5} />
             <span>Clear</span>
           </button>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1">
           <div
-            className="flex rounded-md border p-0.5 text-[11px]"
+            className="flex rounded border p-0.5 text-[10px]"
             style={{ borderColor: "var(--border-subtle)", backgroundColor: "var(--bg-elevated)" }}
           >
             {(["dots", "lines", "none"] as const).map((style) => (
@@ -1164,7 +1164,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                   setGridStyle(style);
                   schedulePersist(elements, style, zoom, offset);
                 }}
-                className="h-5 rounded px-2 capitalize"
+                className="h-[18px] rounded px-1.5 capitalize leading-none"
                 style={{
                   backgroundColor: gridStyle === style ? "var(--bg-surface)" : "transparent",
                   color: gridStyle === style ? "var(--text-primary)" : "var(--text-muted)",
@@ -1178,10 +1178,10 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
           <button
             type="button"
             onClick={() => setZoom((z) => Math.max(0.25, Number((z - 0.15).toFixed(2))))}
-            className="flex h-7 w-7 items-center justify-center rounded-md border"
+            className="flex h-6 w-6 items-center justify-center rounded border"
             style={{ borderColor: "var(--border-subtle)", color: "var(--text-secondary)" }}
           >
-            <Minus size={12} strokeWidth={1.5} />
+            <Minus size={11} strokeWidth={1.5} />
           </button>
           <button
             type="button"
@@ -1190,7 +1190,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
               setOffset({ x: 0, y: 0 });
             }}
             title="Reset zoom & pan"
-            className="h-7 min-w-[46px] rounded-md px-1.5 text-[11px] tabular-nums"
+            className="h-6 min-w-[40px] rounded px-1 text-[11px] tabular-nums"
             style={{ color: "var(--text-secondary)" }}
           >
             {Math.round(zoom * 100)}%
@@ -1198,45 +1198,45 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
           <button
             type="button"
             onClick={() => setZoom((z) => Math.min(4, Number((z + 0.15).toFixed(2))))}
-            className="flex h-7 w-7 items-center justify-center rounded-md border"
+            className="flex h-6 w-6 items-center justify-center rounded border"
             style={{ borderColor: "var(--border-subtle)", color: "var(--text-secondary)" }}
           >
-            <Plus size={12} strokeWidth={1.5} />
+            <Plus size={11} strokeWidth={1.5} />
           </button>
 
-          <span className="mx-1 h-4 w-px" style={{ backgroundColor: "var(--border-subtle)" }} />
+          <span className="mx-0.5 h-3.5 w-px" style={{ backgroundColor: "var(--border-subtle)" }} />
 
           <button
             type="button"
             onClick={handleExportPng}
-            className="flex h-7 items-center gap-1 rounded-md border px-2 text-[11px] font-medium"
+            className="flex h-6 items-center gap-1 rounded border px-1.5 text-[11px] font-medium"
             style={{
               borderColor: "var(--border-subtle)",
               color: "var(--text-primary)",
               backgroundColor: "var(--bg-surface)",
             }}
           >
-            <Download size={12} strokeWidth={1.5} />
+            <Download size={11} strokeWidth={1.5} />
             <span>PNG</span>
           </button>
           <button
             type="button"
             onClick={handleExportSvg}
-            className="flex h-7 items-center gap-1 rounded-md border px-2 text-[11px] font-medium"
+            className="flex h-6 items-center gap-1 rounded border px-1.5 text-[11px] font-medium"
             style={{
               borderColor: "var(--border-subtle)",
               color: "var(--text-primary)",
               backgroundColor: "var(--bg-surface)",
             }}
           >
-            <Download size={12} strokeWidth={1.5} />
+            <Download size={11} strokeWidth={1.5} />
             <span>SVG</span>
           </button>
           <button
             type="button"
             onClick={() => setOpenPanel((p) => (p === "properties" ? null : "properties"))}
             title="Toggle Properties panel"
-            className="flex h-7 items-center gap-1 rounded-md border px-2 text-[11px] font-medium"
+            className="flex h-6 items-center gap-1 rounded border px-1.5 text-[11px] font-medium"
             style={{
               borderColor: openPanel === "properties" ? "var(--accent)" : "var(--border-subtle)",
               backgroundColor:
@@ -1244,14 +1244,14 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
               color: openPanel === "properties" ? "var(--accent-text)" : "var(--text-secondary)",
             }}
           >
-            <SlidersHorizontal size={12} strokeWidth={1.5} />
+            <SlidersHorizontal size={11} strokeWidth={1.5} />
             <span>Properties</span>
           </button>
           <button
             type="button"
             onClick={() => setOpenPanel((p) => (p === "layers" ? null : "layers"))}
             title="Toggle Layers panel"
-            className="flex h-7 items-center gap-1 rounded-md border px-2 text-[11px] font-medium tabular-nums"
+            className="flex h-6 items-center gap-1 rounded border px-1.5 text-[11px] font-medium tabular-nums"
             style={{
               borderColor: openPanel === "layers" ? "var(--accent)" : "var(--border-subtle)",
               backgroundColor:
@@ -1259,7 +1259,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
               color: openPanel === "layers" ? "var(--accent-text)" : "var(--text-secondary)",
             }}
           >
-            <Layers size={12} strokeWidth={1.5} />
+            <Layers size={11} strokeWidth={1.5} />
             <span>Layers ({elements.length})</span>
           </button>
         </div>
@@ -1272,7 +1272,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
           aria-label="Drawing tools"
           className="flex shrink-0 flex-col items-center justify-between border-r py-2"
           style={{
-            width: doubleCol ? 116 : 64,
+            width: doubleCol ? 124 : 64,
             backgroundColor: "var(--bg-sidebar)",
             borderColor: "var(--border-subtle)",
           }}
@@ -1349,10 +1349,10 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
 
           {/* Photoshop signature Foreground / Background Color Wells */}
           <div
-            className="mt-2 flex w-full flex-col items-center gap-2 border-t px-2 pt-3"
+            className="mt-2 flex w-full shrink-0 flex-col items-center gap-2 border-t px-2 pt-3"
             style={{ borderColor: "var(--border-subtle)" }}
           >
-            <div className="relative h-11 w-11">
+            <div className="relative h-11 w-11 shrink-0">
               {/* Background / Fill swatch */}
               <button
                 type="button"

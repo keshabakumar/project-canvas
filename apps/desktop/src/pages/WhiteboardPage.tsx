@@ -66,7 +66,7 @@ export function WhiteboardPage(): React.ReactElement {
 
       {/* Bottom page navigation bar */}
       <div
-        className="flex h-10 shrink-0 items-center justify-between gap-4 border-t px-3"
+        className="flex h-7 shrink-0 items-center justify-between gap-3 border-t px-2.5"
         style={{
           backgroundColor: "var(--bg-sidebar)",
           borderColor: "var(--border-subtle)",
@@ -91,7 +91,7 @@ export function WhiteboardPage(): React.ReactElement {
                     if (e.key === "Escape") setEditingPageId(null);
                   }}
                   aria-label="Rename page"
-                  className="h-7 w-28 rounded-md border px-2 text-[12px] focus:outline-none"
+                  className="h-5 w-24 rounded border px-1.5 text-[11px] focus:outline-none"
                   style={{
                     backgroundColor: "var(--bg-surface)",
                     borderColor: "var(--accent)",
@@ -104,7 +104,7 @@ export function WhiteboardPage(): React.ReactElement {
             return (
               <div
                 key={page.id}
-                className="group flex h-7 shrink-0 items-center rounded-md transition-colors"
+                className="group flex h-5 shrink-0 items-center rounded transition-colors"
                 style={{
                   backgroundColor: isSelected ? "var(--bg-active)" : "transparent",
                 }}
@@ -117,7 +117,7 @@ export function WhiteboardPage(): React.ReactElement {
                     setDraftName(page.name);
                   }}
                   title="Double-click to rename page"
-                  className="h-full px-2.5 text-[12px] whitespace-nowrap"
+                  className="h-full px-2 text-[11px] leading-none whitespace-nowrap"
                   style={{
                     color: isSelected ? "var(--text-primary)" : "var(--text-secondary)",
                     fontWeight: isSelected ? 500 : 400,
@@ -131,10 +131,10 @@ export function WhiteboardPage(): React.ReactElement {
                     onClick={() => deletePage(page.id)}
                     title={`Delete ${page.name}`}
                     aria-label={`Delete ${page.name}`}
-                    className="mr-1 flex h-5 w-5 items-center justify-center rounded opacity-60 hover:opacity-100"
+                    className="mr-0.5 flex h-4 w-4 items-center justify-center rounded opacity-60 hover:opacity-100"
                     style={{ color: "var(--text-muted)" }}
                   >
-                    <X size={12} strokeWidth={1.5} />
+                    <X size={10} strokeWidth={1.5} />
                   </button>
                 ) : null}
               </div>
@@ -143,17 +143,17 @@ export function WhiteboardPage(): React.ReactElement {
           <button
             type="button"
             onClick={addPage}
-            className="flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-[12px] transition-colors"
+            className="flex h-5 shrink-0 items-center gap-0.5 rounded px-1.5 text-[11px] leading-none transition-colors"
             style={{ color: "var(--text-muted)" }}
             title="Add new page"
           >
-            <Plus size={14} strokeWidth={1.5} />
+            <Plus size={12} strokeWidth={1.5} />
             <span>Page</span>
           </button>
         </div>
 
         <div
-          className="flex shrink-0 items-center gap-3 text-[11px] tabular-nums"
+          className="flex shrink-0 items-center gap-2.5 text-[10px] tabular-nums"
           style={{ color: "var(--text-muted)" }}
         >
           <span>{statusLabel}</span>
