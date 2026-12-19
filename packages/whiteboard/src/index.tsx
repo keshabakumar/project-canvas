@@ -19,21 +19,23 @@ import {
   Hand,
   Highlighter,
   ImagePlus,
+  Layers,
   Lock,
   Minus,
   MousePointer2,
   MoveUpRight,
-  PanelRight,
   Pipette,
   Plus,
   RotateCcw,
   RotateCw,
   Search,
+  SlidersHorizontal,
   Square,
   StickyNote,
   Trash2,
   Type,
   Unlock,
+  X,
 } from "lucide-react";
 import {
   FILL_PALETTE,
@@ -271,8 +273,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
   const [strokeWidth, setStrokeWidth] = useState<number>(2.5);
   const [opacity, setOpacity] = useState<number>(1);
   const [gridStyle, setGridStyle] = useState<GridStyle>(initialData?.gridStyle ?? "dots");
-  const [showInspector, setShowInspector] = useState<boolean>(true);
-  const [rightTab, setRightTab] = useState<"properties" | "layers">("layers");
+  const [openPanel, setOpenPanel] = useState<"properties" | "layers" | null>(null);
 
   const [elements, setElements] = useState<CanvasElement[]>(() =>
     parseInitialElements(initialData),
@@ -1184,16 +1185,33 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
           </button>
           <button
             type="button"
-            onClick={() => setShowInspector((s) => !s)}
-            title="Toggle right dock"
-            className="flex h-7 w-7 items-center justify-center rounded-md border"
+            onClick={() => setOpenPanel((p) => (p === "properties" ? null : "properties"))}
+            title="Toggle Properties panel"
+            className="flex h-7 items-center gap-1 rounded-md border px-2 text-[11px] font-medium"
             style={{
-              borderColor: showInspector ? "var(--accent)" : "var(--border-subtle)",
-              backgroundColor: showInspector ? "var(--accent-soft)" : "transparent",
-              color: showInspector ? "var(--accent-text)" : "var(--text-secondary)",
+              borderColor: openPanel === "properties" ? "var(--accent)" : "var(--border-subtle)",
+              backgroundColor:
+                openPanel === "properties" ? "var(--accent-soft)" : "var(--bg-surface)",
+              color: openPanel === "properties" ? "var(--accent-text)" : "var(--text-secondary)",
             }}
           >
-            <PanelRight size={14} strokeWidth={1.5} />
+            <SlidersHorizontal size={12} strokeWidth={1.5} />
+            <span>Properties</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setOpenPanel((p) => (p === "layers" ? null : "layers"))}
+            title="Toggle Layers panel"
+            className="flex h-7 items-center gap-1 rounded-md border px-2 text-[11px] font-medium tabular-nums"
+            style={{
+              borderColor: openPanel === "layers" ? "var(--accent)" : "var(--border-subtle)",
+              backgroundColor:
+                openPanel === "layers" ? "var(--accent-soft)" : "var(--bg-surface)",
+              color: openPanel === "layers" ? "var(--accent-text)" : "var(--text-secondary)",
+            }}
+          >
+            <Layers size={12} strokeWidth={1.5} />
+            <span>Layers ({elements.length})</span>
           </button>
         </div>
       </div>
@@ -1374,43 +1392,37 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
               }}
             />
           ) : null}
-        </div>
 
-        {/* Right Photoshop-style Dock: Properties | Layers */}
-        {showInspector ? (
-          <aside
-            className="flex w-60 shrink-0 flex-col border-l"
-            style={{
-              backgroundColor: "var(--bg-sidebar)",
-              borderColor: "var(--border-subtle)",
-            }}
-          >
-            {/* Panel tabs */}
+          {/* On-demand floating Properties / Layers panel (no fixed right sidebar) */}
+          {openPanel ? (
             <div
-              className="flex h-9 shrink-0 border-b"
-              style={{ borderColor: "var(--border-subtle)" }}
+              role="dialog"
+              aria-label={openPanel === "layers" ? "Layers panel" : "Properties panel"}
+              className="absolute top-3 right-3 flex max-h-[calc(100%-24px)] w-60 flex-col overflow-hidden rounded-xl border"
+              style={{
+                backgroundColor: "var(--bg-sidebar)",
+                borderColor: "var(--border-strong)",
+              }}
             >
-              {(["properties", "layers"] as const).map((tab) => {
-                const active = rightTab === tab;
-                return (
-                  <button
-                    key={tab}
-                    type="button"
-                    onClick={() => setRightTab(tab)}
-                    className="flex-1 text-[12px] font-medium capitalize transition-colors"
-                    style={{
-                      color: active ? "var(--text-primary)" : "var(--text-muted)",
-                      borderBottom: active ? "2px solid var(--accent)" : "2px solid transparent",
-                      backgroundColor: active ? "var(--bg-surface)" : "transparent",
-                    }}
-                  >
-                    {tab === "layers" ? `Layers (${elements.length})` : "Properties"}
-                  </button>
-                );
-              })}
-            </div>
+              <div
+                className="flex h-9 shrink-0 items-center justify-between border-b px-3"
+                style={{ borderColor: "var(--border-subtle)" }}
+              >
+                <span className="text-[12px] font-medium" style={{ color: "var(--text-primary)" }}>
+                  {openPanel === "layers" ? `Layers (${elements.length})` : "Properties"}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Close panel"
+                  onClick={() => setOpenPanel(null)}
+                  className="flex h-6 w-6 items-center justify-center rounded"
+                  style={{ color: "var(--text-muted)" }}
+                >
+                  <X size={13} strokeWidth={1.5} />
+                </button>
+              </div>
 
-            {rightTab === "properties" ? (
+              {openPanel === "properties" ? (
               <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-4">
                 <div>
                   <div className="mb-2 text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
@@ -1827,9 +1839,10 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                   </button>
                 </div>
               </div>
-            )}
-          </aside>
-        ) : null}
+              )}
+            </div>
+          ) : null}
+        </div>
       </div>
     </div>
   );
