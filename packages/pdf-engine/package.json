@@ -1,0 +1,7 @@
+{
+    "name":  "@project-canvas/pdf-engine",
+    "version":  "0.0.0",
+    "private":  true,
+    "description":  "PDF rendering (PDF.js) and separate annotation layer",
+    "type":  "module"
+}

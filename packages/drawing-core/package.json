@@ -1,0 +1,7 @@
+{
+    "name":  "@project-canvas/drawing-core",
+    "version":  "0.0.0",
+    "private":  true,
+    "description":  "Drawing types, geometry, and tool primitives",
+    "type":  "module"
+}

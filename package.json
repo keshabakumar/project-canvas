@@ -1,0 +1,17 @@
+{
+  "name": "project-canvas",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Local-first, cross-platform desktop visual productivity application",
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=9.0.0"
+  },
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test"
+  }
+}

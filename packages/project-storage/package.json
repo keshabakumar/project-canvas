@@ -1,0 +1,7 @@
+{
+    "name":  "@project-canvas/project-storage",
+    "version":  "0.0.0",
+    "private":  true,
+    "description":  ".pcanvas project archives, SQLite metadata, and autosave journal",
+    "type":  "module"
+}

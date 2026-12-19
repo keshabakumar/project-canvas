@@ -1,0 +1,7 @@
+{
+    "name":  "@project-canvas/desktop",
+    "version":  "0.0.0",
+    "private":  true,
+    "description":  "Project Canvas Electron desktop application",
+    "type":  "module"
+}

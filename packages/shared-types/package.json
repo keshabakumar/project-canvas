@@ -1,0 +1,7 @@
+{
+    "name":  "@project-canvas/shared-types",
+    "version":  "0.0.0",
+    "private":  true,
+    "description":  "Shared contracts, Zod schemas, and IPC types",
+    "type":  "module"
+}

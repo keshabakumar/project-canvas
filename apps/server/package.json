@@ -1,0 +1,7 @@
+{
+    "name":  "@project-canvas/server",
+    "version":  "0.0.0",
+    "private":  true,
+    "description":  "Optional future LAN collaboration host (Yjs + WebSocket)",
+    "type":  "module"
+}

@@ -1,0 +1,7 @@
+{
+    "name":  "@project-canvas/network-toolkit",
+    "version":  "0.0.0",
+    "private":  true,
+    "description":  "Network device library and topology designer",
+    "type":  "module"
+}
