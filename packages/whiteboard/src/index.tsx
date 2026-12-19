@@ -94,12 +94,12 @@ const TOOL_GROUPS: ToolDef[][] = [
     { id: "marquee", label: "Marquee Select", shortLabel: "Marquee", shortcut: "M", icon: BoxSelect },
     { id: "pan", label: "Hand Pan", shortLabel: "Pan", shortcut: "H", icon: Hand },
     { id: "zoom", label: "Zoom (Alt: Out)", shortLabel: "Zoom", shortcut: "Z", icon: Search },
-    { id: "eyedropper", label: "Eyedropper", shortLabel: "Pick", shortcut: "I", icon: Pipette },
   ],
   [
     { id: "pen", label: "Brush / Pen", shortLabel: "Brush", shortcut: "B", icon: Brush },
     { id: "marker", label: "Marker", shortLabel: "Marker", shortcut: "K", icon: Highlighter },
     { id: "eraser", label: "Eraser", shortLabel: "Eraser", shortcut: "E", icon: Eraser },
+    { id: "eyedropper", label: "Eyedropper", shortLabel: "Pick", shortcut: "I", icon: Pipette },
   ],
   [
     { id: "line", label: "Line", shortLabel: "Line", shortcut: "L", icon: Minus },
@@ -1349,39 +1349,52 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
 
           {/* Photoshop signature Foreground / Background Color Wells */}
           <div
-            className="mt-2 flex w-full flex-col items-center gap-1.5 border-t pt-2.5"
+            className="mt-2 flex w-full flex-col items-center gap-2 border-t px-2 pt-3"
             style={{ borderColor: "var(--border-subtle)" }}
           >
-            <div className="relative h-10 w-10">
+            <div className="relative h-11 w-11">
               {/* Background / Fill swatch */}
               <button
                 type="button"
                 title="Background / Fill color"
+                aria-label="Background fill color"
                 onClick={() => bgInputRef.current?.click()}
                 className="absolute right-0 bottom-0 h-6 w-6 rounded border"
                 style={{
-                  backgroundColor: fill === "transparent" ? "var(--bg-elevated)" : fill,
-                  borderColor: "var(--border-strong)",
+                  backgroundColor: fill === "transparent" ? "var(--bg-surface)" : fill,
+                  backgroundImage:
+                    fill === "transparent"
+                      ? "linear-gradient(45deg, rgba(148,163,184,0.35) 25%, transparent 25%, transparent 75%, rgba(148,163,184,0.35) 75%), linear-gradient(45deg, rgba(148,163,184,0.35) 25%, transparent 25%, transparent 75%, rgba(148,163,184,0.35) 75%)"
+                      : undefined,
+                  backgroundSize: fill === "transparent" ? "8px 8px" : undefined,
+                  backgroundPosition: fill === "transparent" ? "0 0, 4px 4px" : undefined,
+                  borderColor: "var(--text-muted)",
                 }}
               />
               {/* Foreground / Stroke swatch */}
               <button
                 type="button"
                 title="Foreground / Stroke color"
+                aria-label="Foreground stroke color"
                 onClick={() => fgInputRef.current?.click()}
-                className="absolute top-0 left-0 h-6 w-6 rounded border"
+                className="absolute top-0 left-0 h-6 w-6 rounded border shadow-xs"
                 style={{
                   backgroundColor: stroke,
-                  borderColor: "var(--text-primary)",
+                  borderColor: "var(--text-muted)",
                 }}
               />
               {/* Swap button */}
               <button
                 type="button"
                 title="Swap colors (X)"
+                aria-label="Swap foreground and background colors"
                 onClick={swapColors}
-                className="absolute top-0 right-0 flex h-3.5 w-3.5 items-center justify-center rounded"
-                style={{ color: "var(--text-muted)" }}
+                className="absolute -top-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded border"
+                style={{
+                  backgroundColor: "var(--bg-surface)",
+                  borderColor: "var(--border-subtle)",
+                  color: "var(--text-secondary)",
+                }}
               >
                 <ArrowLeftRight size={10} strokeWidth={1.75} />
               </button>
@@ -1390,8 +1403,11 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
               type="button"
               onClick={resetColors}
               title="Reset colors (D)"
-              className="text-[10px]"
-              style={{ color: "var(--text-muted)" }}
+              className="rounded border px-2 py-0.5 text-[10px]"
+              style={{
+                borderColor: "var(--border-subtle)",
+                color: "var(--text-secondary)",
+              }}
             >
               Reset
             </button>

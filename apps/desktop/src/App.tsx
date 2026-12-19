@@ -1,7 +1,6 @@
 import React, { useEffect } from "react";
 import { X } from "lucide-react";
-import { Sidebar } from "./components/Sidebar";
-import { TopToolbar } from "./components/TopToolbar";
+import { DesktopRibbonHeader } from "./components/DesktopRibbonHeader";
 import { WorkspaceErrorBoundary } from "./components/WorkspaceErrorBoundary";
 import { HomePage } from "./pages/HomePage";
 import { WhiteboardPage } from "./pages/WhiteboardPage";
@@ -142,38 +141,35 @@ export function App(): React.ReactElement {
   };
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden" style={{ backgroundColor: "var(--bg-app)" }}>
-      <Sidebar />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <TopToolbar />
-        <main className="relative min-h-0 flex-1 overflow-hidden">
-          <WorkspaceErrorBoundary resetKey={activeRoute}>
-            {renderContent()}
-          </WorkspaceErrorBoundary>
+    <div className="flex h-screen w-screen flex-col overflow-hidden" style={{ backgroundColor: "var(--bg-app)" }}>
+      <DesktopRibbonHeader />
+      <main className="relative min-h-0 flex-1 overflow-hidden">
+        <WorkspaceErrorBoundary resetKey={activeRoute}>
+          {renderContent()}
+        </WorkspaceErrorBoundary>
 
-          {statusMessage ? (
-            <div
-              role="status"
-              className="absolute right-4 bottom-4 flex items-center gap-3 rounded-lg border px-3 py-2 text-[12px]"
-              style={{
-                backgroundColor: "var(--bg-elevated)",
-                borderColor: "var(--border-strong)",
-                color: "var(--text-primary)",
-              }}
+        {statusMessage ? (
+          <div
+            role="status"
+            className="absolute right-4 bottom-4 flex items-center gap-3 rounded-lg border px-3 py-2 text-[12px]"
+            style={{
+              backgroundColor: "var(--bg-elevated)",
+              borderColor: "var(--border-strong)",
+              color: "var(--text-primary)",
+            }}
+          >
+            <span>{statusMessage}</span>
+            <button
+              type="button"
+              onClick={() => setStatusMessage(null)}
+              aria-label="Dismiss notification"
+              style={{ color: "var(--text-muted)" }}
             >
-              <span>{statusMessage}</span>
-              <button
-                type="button"
-                onClick={() => setStatusMessage(null)}
-                aria-label="Dismiss notification"
-                style={{ color: "var(--text-muted)" }}
-              >
-                <X size={13} strokeWidth={1.5} />
-              </button>
-            </div>
-          ) : null}
-        </main>
-      </div>
+              <X size={13} strokeWidth={1.5} />
+            </button>
+          </div>
+        ) : null}
+      </main>
     </div>
   );
 }
