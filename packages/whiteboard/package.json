@@ -1,7 +1,27 @@
 {
-    "name":  "@project-canvas/whiteboard",
-    "version":  "0.0.0",
-    "private":  true,
-    "description":  "Infinite canvas integration built on Excalidraw",
-    "type":  "module"
+  "name": "@project-canvas/whiteboard",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Infinite canvas integration built on Excalidraw",
+  "type": "module",
+  "main": "./src/index.tsx",
+  "types": "./src/index.tsx",
+  "exports": {
+    ".": "./src/index.tsx"
+  },
+  "scripts": {
+    "build": "tsc --noEmit",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@excalidraw/excalidraw": "0.18.1"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.0",
+    "react": "^19.1.0"
+  }
 }

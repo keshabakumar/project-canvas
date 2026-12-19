@@ -1,0 +1,226 @@
+import { z } from "zod";
+
+export const MAX_IPC_PAYLOAD_BYTES = 25 * 1024 * 1024; // 25 MiB cap for local project/image payloads
+
+export const ThemeModeSchema = z.enum(["dark", "light"]);
+export type ThemeMode = z.infer<typeof ThemeModeSchema>;
+
+export const OVERLAY_STATES = ["inactive", "drawing", "click-through", "frozen"] as const;
+export const OverlayStateSchema = z.enum(OVERLAY_STATES);
+export type OverlayState = z.infer<typeof OverlayStateSchema>;
+
+export const OVERLAY_EVENTS = [
+  "ACTIVATE",
+  "DEACTIVATE",
+  "ENTER_CLICK_THROUGH",
+  "ENTER_DRAWING",
+  "FREEZE",
+  "UNFREEZE",
+] as const;
+export const OverlayEventSchema = z.enum(OVERLAY_EVENTS);
+export type OverlayEvent = z.infer<typeof OverlayEventSchema>;
+
+export const OVERLAY_TRANSITIONS: Record<OverlayState, Partial<Record<OverlayEvent, OverlayState>>> = {
+  inactive: {
+    ACTIVATE: "drawing",
+    ENTER_DRAWING: "drawing",
+    FREEZE: "frozen",
+  },
+  drawing: {
+    DEACTIVATE: "inactive",
+    ENTER_CLICK_THROUGH: "click-through",
+    FREEZE: "frozen",
+  },
+  "click-through": {
+    DEACTIVATE: "inactive",
+    ENTER_DRAWING: "drawing",
+    FREEZE: "frozen",
+  },
+  frozen: {
+    DEACTIVATE: "inactive",
+    UNFREEZE: "drawing",
+    ENTER_DRAWING: "drawing",
+    ENTER_CLICK_THROUGH: "click-through",
+  },
+};
+
+export function transitionOverlayState(current: OverlayState, event: OverlayEvent): OverlayState {
+  return OVERLAY_TRANSITIONS[current][event] ?? current;
+}
+
+export const DisplayInfoSchema = z.object({
+  id: z.number(),
+  label: z.string(),
+  bounds: z.object({
+    x: z.number(),
+    y: z.number(),
+    width: z.number(),
+    height: z.number(),
+  }),
+  workArea: z.object({
+    x: z.number(),
+    y: z.number(),
+    width: z.number(),
+    height: z.number(),
+  }),
+  scaleFactor: z.number().positive(),
+  primary: z.boolean(),
+});
+export type DisplayInfo = z.infer<typeof DisplayInfoSchema>;
+
+export const AppInfoSchema = z.object({
+  name: z.string(),
+  version: z.string(),
+  platform: z.enum(["win32", "darwin", "linux"]),
+  arch: z.string(),
+  electronVersion: z.string(),
+  isPackaged: z.boolean(),
+});
+export type AppInfo = z.infer<typeof AppInfoSchema>;
+
+export const NetworkInterfaceSchema = z.object({
+  name: z.string(),
+  ipAddress: z.string().optional(),
+  vlan: z.number().int().min(1).max(4094).optional(),
+  description: z.string().optional(),
+});
+
+export const NetworkDeviceMetadataSchema = z.object({
+  vendor: z.string().optional(),
+  model: z.string().optional(),
+  hostname: z.string().optional(),
+  deviceType: z.string(),
+  interfaces: z.array(NetworkInterfaceSchema).optional(),
+});
+export type NetworkDeviceMetadata = z.infer<typeof NetworkDeviceMetadataSchema>;
+
+export const DrawingObjectTypeSchema = z.enum([
+  "freehand",
+  "rectangle",
+  "ellipse",
+  "line",
+  "arrow",
+  "text",
+  "image",
+  "network-device",
+]);
+
+export const DrawingObjectSchema = z.object({
+  id: z.string().min(1),
+  type: DrawingObjectTypeSchema,
+  position: z.object({
+    x: z.number(),
+    y: z.number(),
+  }),
+  rotation: z.number(),
+  style: z.object({
+    stroke: z.string(),
+    fill: z.string().optional(),
+    strokeWidth: z.number().positive(),
+    opacity: z.number().min(0).max(1),
+  }),
+  layerId: z.string().min(1),
+  metadata: z.record(z.unknown()).optional(),
+});
+export type DrawingObject = z.infer<typeof DrawingObjectSchema>;
+
+export const ProjectPageSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  orderIndex: z.number().int().min(0),
+  engine: z.enum(["excalidraw", "canvas"]).default("excalidraw"),
+  scene: z.record(z.unknown()),
+});
+export type ProjectPage = z.infer<typeof ProjectPageSchema>;
+
+export const ProjectManifestSchema = z.object({
+  schemaVersion: z.literal(1),
+  appVersion: z.string(),
+  id: z.string().min(1),
+  name: z.string().min(1).max(120),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type ProjectManifest = z.infer<typeof ProjectManifestSchema>;
+
+export const ProjectDocumentSchema = z.object({
+  manifest: ProjectManifestSchema,
+  pages: z.array(ProjectPageSchema).min(1),
+});
+export type ProjectDocument = z.infer<typeof ProjectDocumentSchema>;
+
+export const ProjectSummarySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  filePath: z.string(),
+  updatedAt: z.string(),
+  pageCount: z.number().int().min(1),
+});
+export type ProjectSummary = z.infer<typeof ProjectSummarySchema>;
+
+export const SaveProjectRequestSchema = z.object({
+  filePath: z.string().optional(),
+  document: ProjectDocumentSchema,
+});
+export type SaveProjectRequest = z.infer<typeof SaveProjectRequestSchema>;
+
+export const SaveProjectResultSchema = z.object({
+  canceled: z.boolean(),
+  filePath: z.string().nullable(),
+});
+export type SaveProjectResult = z.infer<typeof SaveProjectResultSchema>;
+
+export const OpenProjectResultSchema = z.object({
+  canceled: z.boolean(),
+  filePath: z.string().nullable(),
+  document: ProjectDocumentSchema.nullable(),
+});
+export type OpenProjectResult = z.infer<typeof OpenProjectResultSchema>;
+
+export const IPC_CHANNELS = {
+  overlayActivate: "overlay:activate",
+  overlayDeactivate: "overlay:deactivate",
+  overlaySetClickThrough: "overlay:set-click-through",
+  overlaySetFrozen: "overlay:set-frozen",
+  overlayClear: "overlay:clear",
+  overlayGetState: "overlay:get-state",
+  overlayStateChanged: "overlay:state-changed",
+  overlayClearRequested: "overlay:clear-requested",
+  screenshotCaptureScreen: "screenshot:capture-screen",
+  projectOpen: "project:open",
+  projectSave: "project:save",
+  projectGetRecent: "project:get-recent",
+  projectPickPdf: "project:pick-pdf",
+  systemGetDisplays: "system:get-displays",
+  systemGetAppInfo: "system:get-app-info",
+  themeSet: "theme:set",
+} as const;
+
+export interface DesktopAPI {
+  overlay: {
+    activate(displayId?: number): Promise<OverlayState>;
+    deactivate(): Promise<OverlayState>;
+    setClickThrough(enabled: boolean): Promise<OverlayState>;
+    setFrozen(enabled: boolean): Promise<OverlayState>;
+    clear(): Promise<void>;
+    getState(): Promise<OverlayState>;
+    onStateChanged(callback: (state: OverlayState) => void): () => void;
+    onClearRequested(callback: () => void): () => void;
+  };
+  screenshot: {
+    captureScreen(displayId?: number): Promise<string | null>;
+  };
+  project: {
+    open(filePath?: string): Promise<OpenProjectResult>;
+    save(request: SaveProjectRequest): Promise<SaveProjectResult>;
+    getRecent(): Promise<ProjectSummary[]>;
+    pickPdf(): Promise<string | null>;
+  };
+  system: {
+    getDisplays(): Promise<DisplayInfo[]>;
+    getAppInfo(): Promise<AppInfo>;
+  };
+  theme: {
+    set(mode: ThemeMode): Promise<void>;
+  };
+}

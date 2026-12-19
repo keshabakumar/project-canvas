@@ -1,7 +1,27 @@
 {
-    "name":  "@project-canvas/overlay",
-    "version":  "0.0.0",
-    "private":  true,
-    "description":  "Transparent screen overlay and input state machine",
-    "type":  "module"
+  "name": "@project-canvas/overlay",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Transparent screen annotation canvas engine",
+  "type": "module",
+  "main": "./src/index.tsx",
+  "types": "./src/index.tsx",
+  "exports": {
+    ".": "./src/index.tsx"
+  },
+  "scripts": {
+    "build": "tsc --noEmit",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@project-canvas/drawing-core": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.0",
+    "react": "^19.1.0"
+  }
 }

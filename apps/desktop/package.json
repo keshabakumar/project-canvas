@@ -1,7 +1,41 @@
 {
-    "name":  "@project-canvas/desktop",
-    "version":  "0.0.0",
-    "private":  true,
-    "description":  "Project Canvas Electron desktop application",
-    "type":  "module"
+  "name": "@project-canvas/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Project Canvas Electron desktop application",
+  "type": "module",
+  "main": "./dist-electron/main.js",
+  "scripts": {
+    "dev": "node ./scripts/dev.mjs",
+    "build:electron": "node ./scripts/build-electron.mjs",
+    "build:renderer": "vite build",
+    "build": "pnpm run build:electron && pnpm run build:renderer",
+    "typecheck": "tsc --noEmit",
+    "package:win": "pnpm run build && electron-builder --win --dir"
+  },
+  "dependencies": {
+    "@project-canvas/drawing-core": "workspace:*",
+    "@project-canvas/overlay": "workspace:*",
+    "@project-canvas/project-storage": "workspace:*",
+    "@project-canvas/shared-types": "workspace:*",
+    "@project-canvas/whiteboard": "workspace:*",
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "zod": "^3.25.0",
+    "zustand": "^5.0.5"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.10",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.5.2",
+    "electron": "^36.4.0",
+    "electron-builder": "^26.0.12",
+    "esbuild": "^0.25.5",
+    "tailwindcss": "^4.1.10",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5"
+  }
 }

@@ -1,7 +1,20 @@
 {
-    "name":  "@project-canvas/project-storage",
-    "version":  "0.0.0",
-    "private":  true,
-    "description":  ".pcanvas project archives, SQLite metadata, and autosave journal",
-    "type":  "module"
+  "name": "@project-canvas/project-storage",
+  "version": "0.1.0",
+  "private": true,
+  "description": ".pcanvas project serialization helpers, manifest creation, and validation",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@project-canvas/shared-types": "workspace:*"
+  }
 }
