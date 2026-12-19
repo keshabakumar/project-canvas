@@ -6,7 +6,7 @@ Local-first, cross-platform desktop visual productivity application combining an
 
 ## Key Features Implemented
 
-- **Whiteboard:** Multi-page `@excalidraw/excalidraw` canvas with inline page rename/delete, offline dark/light theme sync, and portable ZIP `.pcanvas` archives (`fflate`).
+- **Whiteboard:** Custom Project Canvas infinite drafting studio (Select, Pan, Pen, Marker, Line, Arrow, Rectangle, Ellipse, Sticky note, Text, Eraser, dot/line/plain grids, right-side Properties Inspector, z-ordering, PNG/SVG export) with multi-page tabs and portable ZIP `.pcanvas` archives (`fflate`).
 - **Crash-safe local storage:** Built-in SQLite metadata index (`node:sqlite`, WAL mode, zero native rebuilds) + atomic temp-and-rename saves + debounced background autosave recovery snapshots.
 - **Screen annotation overlay:** Explicit 4-state machine (`inactive`, `drawing`, `click-through`, `frozen`), separate draggable always-on-top Quick Toolbar window so click-through never locks controls, undo-after-clear restoration, and global shortcuts (`Ctrl+Shift+A`, `Ctrl+Shift+X`, `Ctrl+Shift+F`).
 - **Screenshot & freeze screen:** Full-screen & HiDPI-clamped region PNG capture and freeze-screen mode preserving drawn annotations.

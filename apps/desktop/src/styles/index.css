@@ -105,10 +105,3 @@ body {
   background: var(--border-strong);
   border-radius: 4px;
 }
-
-/* Ensure Excalidraw fits seamlessly inside workspace frame */
-.excalidraw {
-  --color-primary: var(--accent) !important;
-  --color-primary-darker: var(--accent-hover) !important;
-  font-family: inherit !important;
-}

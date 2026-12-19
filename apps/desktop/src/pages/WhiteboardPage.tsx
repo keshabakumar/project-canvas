@@ -54,7 +54,7 @@ export function WhiteboardPage(): React.ReactElement {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* Main Excalidraw Canvas */}
+      {/* Custom Project Canvas Drafting Studio */}
       <div className="relative min-h-0 flex-1">
         <WhiteboardCanvas
           pageKey={`${project.manifest.id}:${activePage.id}`}

@@ -1,8 +1,8 @@
 {
   "name": "@project-canvas/whiteboard",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "Infinite canvas integration built on Excalidraw",
+  "description": "Custom local-first infinite drafting whiteboard engine (no Excalidraw UI)",
   "type": "module",
   "main": "./src/index.tsx",
   "types": "./src/index.tsx",
@@ -11,10 +11,11 @@
   },
   "scripts": {
     "build": "tsc --noEmit",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
-    "@excalidraw/excalidraw": "0.18.1"
+    "lucide-react": "^0.511.0"
   },
   "peerDependencies": {
     "react": "^19.0.0",

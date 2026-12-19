@@ -59,11 +59,13 @@ export function createEmptyPage(name: string, orderIndex: number): ProjectPage {
     id: `page-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     name,
     orderIndex,
-    engine: "excalidraw",
+    engine: "canvas",
     scene: {
       elements: [],
-      appState: {},
-      files: {},
+      gridStyle: "dots",
+      zoom: 1,
+      offsetX: 0,
+      offsetY: 0,
     },
   };
 }

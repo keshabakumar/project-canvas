@@ -6,9 +6,6 @@ import path from "node:path";
 export default defineConfig({
   base: "./",
   plugins: [react(), tailwindcss()],
-  define: {
-    "process.env.IS_PREACT": JSON.stringify("false"),
-  },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "src"),
