@@ -15,6 +15,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@project-canvas/drawing-core": "workspace:*",
     "lucide-react": "^0.511.0"
   },
   "peerDependencies": {

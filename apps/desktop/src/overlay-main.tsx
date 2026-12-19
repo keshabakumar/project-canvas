@@ -10,6 +10,7 @@ function OverlayApp(): React.ReactElement {
     tool: "pen",
     color: ANNOTATION_COLORS[0],
     strokeWidth: 3.5,
+    autoShape: true,
   });
   const [overlayState, setOverlayState] = useState<OverlayState>("drawing");
   const [frozenImage, setFrozenImage] = useState<string | null>(null);
@@ -82,6 +83,7 @@ function OverlayApp(): React.ReactElement {
         tool={toolState.tool}
         color={toolState.color}
         strokeWidth={toolState.strokeWidth}
+        autoShape={toolState.autoShape ?? true}
         disabled={overlayState === "click-through"}
       />
     </div>

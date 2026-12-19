@@ -37,10 +37,12 @@ import {
   Type,
   Unlock,
   Upload,
+  Wand2,
   X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import { recognizeShapeFromStroke } from "@project-canvas/drawing-core";
 import {
   FILL_PALETTE,
   STROKE_PALETTE,
@@ -88,6 +90,7 @@ export interface SyncedToolState {
   tool: SyncedAnnotationTool;
   color: string;
   strokeWidth: number;
+  autoShape?: boolean;
 }
 
 const WHITEBOARD_TO_ANNOTATION: Partial<Record<CanvasTool, SyncedAnnotationTool>> = {
@@ -217,6 +220,11 @@ function drawElement(
     ctx.moveTo(first.x, first.y);
     if (el.points.length === 1) {
       ctx.lineTo(first.x + 0.1, first.y + 0.1);
+    } else if (el.sharp) {
+      for (let i = 1; i < el.points.length; i += 1) {
+        const pt = el.points[i]!;
+        ctx.lineTo(pt.x, pt.y);
+      }
     } else {
       for (let i = 1; i < el.points.length - 1; i += 1) {
         const curr = el.points[i]!;
@@ -319,6 +327,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
   const [stroke, setStroke] = useState<string>(defaultStroke);
   const [fill, setFill] = useState<string>("transparent");
   const [strokeWidth, setStrokeWidth] = useState<number>(2.5);
+  const [autoShape, setAutoShape] = useState<boolean>(true);
   const [eraserSize, setEraserSize] = useState<number>(14);
   const [opacity, setOpacity] = useState<number>(1);
   const [gridStyle, setGridStyle] = useState<GridStyle>(initialData?.gridStyle ?? "dots");
@@ -385,6 +394,9 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     base: CanvasElement;
   } | null>(null);
   const isDrawingRef = useRef(false);
+  const holdTimerRef = useRef<number | null>(null);
+  const holdAnchorRef = useRef<CanvasPoint | null>(null);
+  const snappedShapeRef = useRef(false);
   const debounceRef = useRef<number | null>(null);
   const onSceneChangeRef = useRef(onSceneChange);
   onSceneChangeRef.current = onSceneChange;
@@ -414,7 +426,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     });
   }, [theme]);
 
-  // Receive live tool/color/stroke updates from Screen Annotation overlay
+  // Receive live tool/color/stroke/autoShape updates from Screen Annotation overlay
   useEffect(() => {
     if (!syncedToolState) return;
     suppressNextSyncRef.current = true;
@@ -425,9 +437,14 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     setStrokeWidth((prev) =>
       prev === syncedToolState.strokeWidth ? prev : syncedToolState.strokeWidth,
     );
+    if (typeof syncedToolState.autoShape === "boolean") {
+      setAutoShape((prev) =>
+        prev === syncedToolState.autoShape ? prev : syncedToolState.autoShape!,
+      );
+    }
   }, [syncedToolState]);
 
-  // Push Whiteboard tool/color/stroke updates back to Screen Annotation overlay
+  // Push Whiteboard tool/color/stroke/autoShape updates back to Screen Annotation overlay
   useEffect(() => {
     if (!onSyncedChangeRef.current) return;
     if (suppressNextSyncRef.current) {
@@ -442,8 +459,18 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
       tool: lastSharedToolRef.current,
       color: stroke,
       strokeWidth,
+      autoShape,
     });
-  }, [tool, stroke, strokeWidth]);
+  }, [tool, stroke, strokeWidth, autoShape]);
+
+  const clearHoldTimer = useCallback(() => {
+    if (holdTimerRef.current !== null) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => clearHoldTimer(), [clearHoldTimer]);
 
   const schedulePersist = useCallback(
     (nextElements: CanvasElement[], nextGrid: GridStyle, nextZoom: number, nextOffset: CanvasPoint) => {
@@ -1094,6 +1121,9 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     }
 
     isDrawingRef.current = true;
+    snappedShapeRef.current = false;
+    holdAnchorRef.current = pt;
+    clearHoldTimer();
     const isMarker = tool === "marker";
     const drawType = tool as CanvasElement["type"];
     activeElementRef.current = {
@@ -1171,7 +1201,95 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     if (!active) return;
 
     if (active.type === "pen" || active.type === "marker") {
+      if (snappedShapeRef.current) return;
       active.points?.push(pt);
+      // Draw-and-hold auto-correction: hold pen still for 600ms to convert uneven shape into proper geometry
+      if (autoShape && active.type === "pen") {
+        const anchor = holdAnchorRef.current;
+        const moved = anchor ? Math.hypot(pt.x - anchor.x, pt.y - anchor.y) : Infinity;
+        if (moved > 6 || holdTimerRef.current === null) {
+          holdAnchorRef.current = pt;
+          clearHoldTimer();
+          holdTimerRef.current = window.setTimeout(() => {
+            holdTimerRef.current = null;
+            const current = activeElementRef.current;
+            if (!current || !isDrawingRef.current || snappedShapeRef.current || !current.points) {
+              return;
+            }
+            const shape = recognizeShapeFromStroke(current.points);
+            if (!shape) return;
+            snappedShapeRef.current = true;
+            const base = {
+              id: current.id,
+              stroke: current.stroke,
+              fill: current.fill,
+              strokeWidth: current.strokeWidth,
+              opacity: current.opacity,
+            };
+            if (shape.kind === "line") {
+              activeElementRef.current = {
+                ...base,
+                name: defaultLayerLabel("line", elements.length + 1),
+                type: "line",
+                x: shape.start.x,
+                y: shape.start.y,
+                width: shape.end.x - shape.start.x,
+                height: shape.end.y - shape.start.y,
+              };
+            } else if (shape.kind === "circle" || shape.kind === "ellipse") {
+              activeElementRef.current = {
+                ...base,
+                name: defaultLayerLabel("ellipse", elements.length + 1),
+                type: "ellipse",
+                x: shape.cx - shape.rx,
+                y: shape.cy - shape.ry,
+                width: shape.rx * 2,
+                height: shape.ry * 2,
+              };
+            } else if (shape.kind === "rect") {
+              activeElementRef.current = {
+                ...base,
+                name: defaultLayerLabel("rect", elements.length + 1),
+                type: "rect",
+                x: shape.x,
+                y: shape.y,
+                width: shape.width,
+                height: shape.height,
+              };
+            } else if (shape.kind === "diamond") {
+              const xs = shape.points.map((p) => p.x);
+              const ys = shape.points.map((p) => p.y);
+              const minX = Math.min(...xs);
+              const minY = Math.min(...ys);
+              activeElementRef.current = {
+                ...base,
+                name: defaultLayerLabel("diamond", elements.length + 1),
+                type: "diamond",
+                x: minX,
+                y: minY,
+                width: Math.max(...xs) - minX,
+                height: Math.max(...ys) - minY,
+              };
+            } else if (shape.kind === "triangle" || shape.kind === "polygon") {
+              const first = shape.points[0]!;
+              activeElementRef.current = {
+                ...base,
+                name: shape.kind === "triangle" ? `Triangle ${elements.length + 1}` : `Polygon ${elements.length + 1}`,
+                type: "pen",
+                x: first.x,
+                y: first.y,
+                width: 0,
+                height: 0,
+                sharp: true,
+                points: [...shape.points, { x: first.x, y: first.y }],
+              };
+            }
+            setObjectNotice(`Snapped to ${shape.kind}`);
+            window.setTimeout(() => setObjectNotice(null), 1300);
+            redraw();
+          }, 600);
+        }
+      }
     } else {
       active.width = pt.x - active.x;
       active.height = pt.y - active.y;
@@ -1180,6 +1298,8 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
   };
 
   const handlePointerUp = () => {
+    clearHoldTimer();
+    holdAnchorRef.current = null;
     if (panStartRef.current) {
       panStartRef.current = null;
       return;
@@ -1219,6 +1339,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
 
     if (!isDrawingRef.current) return;
     isDrawingRef.current = false;
+    snappedShapeRef.current = false;
 
     const finished = activeElementRef.current;
     activeElementRef.current = null;
@@ -1514,6 +1635,25 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
 
           <span className="mx-0.5 h-3.5 w-px" style={{ backgroundColor: "var(--border-subtle)" }} />
 
+          <button
+            type="button"
+            onClick={() => setAutoShape((v) => !v)}
+            aria-pressed={autoShape}
+            title={
+              autoShape
+                ? "Auto-correct shapes ON — draw a circle, triangle, rect, diamond or line and hold pen still for a second"
+                : "Auto-correct shapes OFF — pure freehand drawing"
+            }
+            className="flex h-6 items-center gap-1 rounded border px-1.5 text-[11px] font-medium"
+            style={{
+              borderColor: autoShape ? "var(--accent)" : "var(--border-subtle)",
+              backgroundColor: autoShape ? "var(--accent-soft)" : "var(--bg-surface)",
+              color: autoShape ? "var(--accent-text)" : "var(--text-secondary)",
+            }}
+          >
+            <Wand2 size={11} strokeWidth={1.6} />
+            <span>Auto</span>
+          </button>
           <button
             type="button"
             onClick={openImagePicker}

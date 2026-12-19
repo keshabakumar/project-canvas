@@ -18,6 +18,7 @@ import {
   Snowflake,
   Square,
   Trash2,
+  Wand2,
   X,
 } from "lucide-react";
 import {
@@ -57,6 +58,7 @@ function QuickToolbarApp(): React.ReactElement {
     tool: "pen",
     color: ANNOTATION_COLORS[0],
     strokeWidth: 3.5,
+    autoShape: true,
   });
   const [dock, setDock] = useState<ToolbarDockState>({
     orientation: "horizontal",
@@ -238,6 +240,28 @@ function QuickToolbarApp(): React.ReactElement {
         })}
 
         <span className={dividerClass} style={{ backgroundColor: "rgba(255,255,255,0.12)" }} />
+
+        {/* Auto-Correct Shape on Hold toggle */}
+        <button
+          type="button"
+          title={
+            (toolState.autoShape ?? true)
+              ? "Auto-correct shapes ON (hold pen still at end of circle, triangle, rect, line)"
+              : "Auto-correct shapes OFF (pure freehand)"
+          }
+          aria-label="Auto-correct shapes"
+          aria-pressed={toolState.autoShape ?? true}
+          onClick={() => updateTool({ autoShape: !(toolState.autoShape ?? true) })}
+          className={btnClass}
+          style={{
+            ...NO_DRAG,
+            cursor: "pointer",
+            backgroundColor: (toolState.autoShape ?? true) ? "rgba(59, 130, 246, 0.28)" : "transparent",
+            color: (toolState.autoShape ?? true) ? "#60a5fa" : "#9ca3af",
+          }}
+        >
+          <Wand2 size={13} strokeWidth={1.6} />
+        </button>
 
         {/* Single compact Color & Stroke picker button (replaces row of color buttons) */}
         <button

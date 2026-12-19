@@ -53,6 +53,7 @@ export interface CanvasElement {
   visible?: boolean;
   locked?: boolean;
   points?: CanvasPoint[];
+  sharp?: boolean;
   text?: string;
   imageDataUrl?: string;
 }

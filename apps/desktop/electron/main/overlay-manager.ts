@@ -14,8 +14,8 @@ import {
 import { createOverlayAdapter, type OverlayAdapter } from "../platform/overlay-adapter";
 
 const TOOLBAR_THICKNESS = 44;
-const TOOLBAR_LENGTH_SINGLE = 468;
-const TOOLBAR_LENGTH_MULTI = 508;
+const TOOLBAR_LENGTH_SINGLE = 498;
+const TOOLBAR_LENGTH_MULTI = 538;
 const TOOLBAR_EDGE_MARGIN = 14;
 
 export interface WindowTarget {
@@ -38,6 +38,7 @@ export class OverlayManager {
     tool: "pen",
     color: "#ef4444",
     strokeWidth: 3.5,
+    autoShape: true,
   };
   private readonly adapter: OverlayAdapter;
   private readonly listeners = new Set<(state: OverlayState) => void>();

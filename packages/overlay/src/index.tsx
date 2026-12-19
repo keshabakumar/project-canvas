@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } 
 import {
   createStrokeId,
   hitTestStroke,
+  recognizeShapeFromStroke,
+  shapeToPoints,
   type AnnotationStroke,
   type AnnotationTool,
   type Point,
@@ -18,6 +20,7 @@ export interface OverlayCanvasProps {
   tool: AnnotationTool;
   color: string;
   strokeWidth: number;
+  autoShape?: boolean;
   disabled?: boolean;
   className?: string;
   onStrokesChange?: (count: number) => void;
@@ -67,6 +70,11 @@ function renderStroke(ctx: CanvasRenderingContext2D, stroke: AnnotationStroke): 
     ctx.moveTo(first.x, first.y);
     if (stroke.points.length === 1) {
       ctx.lineTo(first.x + 0.1, first.y + 0.1);
+    } else if (stroke.sharp) {
+      for (let i = 1; i < stroke.points.length; i += 1) {
+        const pt = stroke.points[i];
+        if (pt) ctx.lineTo(pt.x, pt.y);
+      }
     } else {
       for (let i = 1; i < stroke.points.length - 1; i += 1) {
         const curr = stroke.points[i];
@@ -103,14 +111,26 @@ function renderStroke(ctx: CanvasRenderingContext2D, stroke: AnnotationStroke): 
 
 export const OverlayCanvas = React.forwardRef<OverlayCanvasHandle, OverlayCanvasProps>(
   function OverlayCanvas(
-    { tool, color, strokeWidth, disabled = false, className, onStrokesChange },
+    { tool, color, strokeWidth, autoShape = true, disabled = false, className, onStrokesChange },
     ref,
   ) {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const activeStrokeRef = useRef<AnnotationStroke | null>(null);
     const isDrawingRef = useRef(false);
+    const holdTimerRef = useRef<number | null>(null);
+    const holdAnchorRef = useRef<Point | null>(null);
+    const snappedRef = useRef(false);
     const [strokes, setStrokes] = useState<AnnotationStroke[]>([]);
     const [redoStack, setRedoStack] = useState<AnnotationStroke[][]>([]);
+
+    const clearHoldTimer = useCallback(() => {
+      if (holdTimerRef.current !== null) {
+        window.clearTimeout(holdTimerRef.current);
+        holdTimerRef.current = null;
+      }
+    }, []);
+
+    useEffect(() => () => clearHoldTimer(), [clearHoldTimer]);
 
     const redraw = useCallback((committed: AnnotationStroke[], active: AnnotationStroke | null) => {
       const canvas = canvasRef.current;
@@ -224,6 +244,9 @@ export const OverlayCanvas = React.forwardRef<OverlayCanvasHandle, OverlayCanvas
       }
 
       isDrawingRef.current = true;
+      snappedRef.current = false;
+      holdAnchorRef.current = pt;
+      clearHoldTimer();
       const isHighlighter = tool === "highlighter";
       activeStrokeRef.current = {
         id: createStrokeId(),
@@ -252,7 +275,30 @@ export const OverlayCanvas = React.forwardRef<OverlayCanvasHandle, OverlayCanvas
       if (!active) return;
 
       if (active.tool === "pen" || active.tool === "highlighter") {
+        if (snappedRef.current) return;
         active.points.push(pt);
+        // Hold-to-auto-correct: if pen stays still for 600ms, snap uneven shape to geometry
+        if (autoShape && active.tool === "pen") {
+          const anchor = holdAnchorRef.current;
+          const moved = anchor ? Math.hypot(pt.x - anchor.x, pt.y - anchor.y) : Infinity;
+          if (moved > 6 || holdTimerRef.current === null) {
+            holdAnchorRef.current = pt;
+            clearHoldTimer();
+            holdTimerRef.current = window.setTimeout(() => {
+              holdTimerRef.current = null;
+              const current = activeStrokeRef.current;
+              if (!current || !isDrawingRef.current || snappedRef.current) return;
+              const recognized = recognizeShapeFromStroke(current.points);
+              if (recognized) {
+                snappedRef.current = true;
+                current.points = shapeToPoints(recognized);
+                current.sharp =
+                  recognized.kind !== "circle" && recognized.kind !== "ellipse";
+                redraw(strokes, current);
+              }
+            }, 600);
+          }
+        }
       } else {
         active.points = [active.points[0] ?? pt, pt];
       }
@@ -260,8 +306,11 @@ export const OverlayCanvas = React.forwardRef<OverlayCanvasHandle, OverlayCanvas
     };
 
     const finishStroke = () => {
+      clearHoldTimer();
+      holdAnchorRef.current = null;
       if (!isDrawingRef.current) return;
       isDrawingRef.current = false;
+      snappedRef.current = false;
       const active = activeStrokeRef.current;
       activeStrokeRef.current = null;
       if (active && active.points.length > 0) {

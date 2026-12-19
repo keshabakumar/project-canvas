@@ -13,6 +13,7 @@ export interface AnnotationStroke {
   width: number;
   opacity: number;
   points: Point[];
+  sharp?: boolean;
 }
 
 export const ANNOTATION_COLORS = [
@@ -85,3 +86,9 @@ export function clampScaledRect(
   const height = Math.max(1, Math.min(Math.round(rect.height * safeScale), maxHeight - y));
   return { x, y, width, height };
 }
+
+export {
+  recognizeShapeFromStroke,
+  shapeToPoints,
+  type RecognizedShape,
+} from "./shape-recognition";

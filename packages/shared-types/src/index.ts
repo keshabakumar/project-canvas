@@ -206,6 +206,7 @@ export const OverlayToolStateSchema = z.object({
   tool: OverlayToolSchema,
   color: z.string().min(4).max(32),
   strokeWidth: z.number().min(1).max(32),
+  autoShape: z.boolean().optional(),
 });
 export type OverlayToolState = z.infer<typeof OverlayToolStateSchema>;
 
