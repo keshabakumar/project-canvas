@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { distanceBetween, hitTestStroke, pointToSegmentDistance } from "./index";
+import {
+  clampScaledRect,
+  distanceBetween,
+  hitTestStroke,
+  pointToSegmentDistance,
+} from "./index";
 
 describe("drawing-core geometry", () => {
   it("computes Euclidean distance", () => {
@@ -25,5 +30,20 @@ describe("drawing-core geometry", () => {
     };
     expect(hitTestStroke(stroke, { x: 50, y: 5 })).toBe(true);
     expect(hitTestStroke(stroke, { x: 50, y: 40 })).toBe(false);
+  });
+
+  it("scales and clamps crop rectangles safely for HiDPI displays", () => {
+    expect(clampScaledRect({ x: 100, y: 50, width: 200, height: 100 }, 1.5, 1920, 1080)).toEqual({
+      x: 150,
+      y: 75,
+      width: 300,
+      height: 150,
+    });
+    expect(clampScaledRect({ x: -20, y: 1000, width: 500, height: 400 }, 1, 1280, 1080)).toEqual({
+      x: 0,
+      y: 1000,
+      width: 500,
+      height: 80,
+    });
   });
 });

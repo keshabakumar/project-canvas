@@ -92,6 +92,18 @@ function registerShortcuts(manager: OverlayManager): void {
       manager.setClickThrough(false);
     }
   });
+
+  globalShortcut.register("CommandOrControl+Shift+F", () => {
+    const current = manager.getState();
+    if (current === "inactive") {
+      manager.activate();
+      manager.setFrozen(true);
+    } else if (current === "frozen") {
+      manager.setFrozen(false);
+    } else {
+      manager.setFrozen(true);
+    }
+  });
 }
 
 const singleInstanceLock = app.requestSingleInstanceLock();
@@ -108,12 +120,21 @@ if (!singleInstanceLock) {
   void app.whenReady().then(() => {
     configureCsp();
 
-    overlayManager = new OverlayManager(preloadPath, () => ({
-      devUrl: process.env.VITE_DEV_SERVER_URL
-        ? `${process.env.VITE_DEV_SERVER_URL.replace(/\/$/, "")}/overlay.html`
-        : undefined,
-      filePath: path.join(rendererDistDir, "overlay.html"),
-    }));
+    overlayManager = new OverlayManager(
+      preloadPath,
+      () => ({
+        devUrl: process.env.VITE_DEV_SERVER_URL
+          ? `${process.env.VITE_DEV_SERVER_URL.replace(/\/$/, "")}/overlay.html`
+          : undefined,
+        filePath: path.join(rendererDistDir, "overlay.html"),
+      }),
+      () => ({
+        devUrl: process.env.VITE_DEV_SERVER_URL
+          ? `${process.env.VITE_DEV_SERVER_URL.replace(/\/$/, "")}/toolbar.html`
+          : undefined,
+        filePath: path.join(rendererDistDir, "toolbar.html"),
+      }),
+    );
 
     metadataDb = new MetadataDatabase(path.join(app.getPath("userData"), "project-canvas.sqlite"));
     const autosaveManager = new AutosaveManager(path.join(app.getPath("userData"), "recovery"));

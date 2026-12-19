@@ -60,3 +60,28 @@ export function hitTestStroke(stroke: AnnotationStroke, point: Point, tolerance 
 export function createStrokeId(): string {
   return `stroke-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
+
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Scales a CSS-pixel region rectangle by display scaleFactor and clamps it to
+ * the captured image dimensions so Electron nativeImage.crop() never throws.
+ */
+export function clampScaledRect(
+  rect: Rect,
+  scaleFactor: number,
+  maxWidth: number,
+  maxHeight: number,
+): Rect {
+  const safeScale = scaleFactor > 0 ? scaleFactor : 1;
+  const x = Math.max(0, Math.min(Math.floor(rect.x * safeScale), Math.max(0, maxWidth - 1)));
+  const y = Math.max(0, Math.min(Math.floor(rect.y * safeScale), Math.max(0, maxHeight - 1)));
+  const width = Math.max(1, Math.min(Math.round(rect.width * safeScale), maxWidth - x));
+  const height = Math.max(1, Math.min(Math.round(rect.height * safeScale), maxHeight - y));
+  return { x, y, width, height };
+}

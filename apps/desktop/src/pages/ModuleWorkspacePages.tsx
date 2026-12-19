@@ -346,6 +346,10 @@ export function SettingsPage(): React.ReactElement {
             <span style={{ color: "var(--text-secondary)" }}>Toggle overlay click-through</span>
             <span className="keycap">Ctrl+Shift+X</span>
           </div>
+          <div className="flex items-center justify-between py-2.5">
+            <span style={{ color: "var(--text-secondary)" }}>Freeze / unfreeze screen</span>
+            <span className="keycap">Ctrl+Shift+F</span>
+          </div>
         </div>
       </section>
 

@@ -158,12 +158,25 @@ export const OverlayCanvas = React.forwardRef<OverlayCanvasHandle, OverlayCanvas
       ref,
       () => ({
         clear: () => {
-          setRedoStack([]);
-          setStrokes((prev) => (prev.length === 0 ? prev : []));
+          setStrokes((prev) => {
+            if (prev.length === 0) return prev;
+            // Push cleared snapshot onto undo stack so cleared annotations can be restored
+            setRedoStack((r) => [...r, prev]);
+            return [];
+          });
         },
         undo: () => {
           setStrokes((prev) => {
-            if (prev.length === 0) return prev;
+            if (prev.length === 0) {
+              // Restore last cleared snapshot if canvas is currently empty
+              setRedoStack((r) => {
+                if (r.length === 0) return r;
+                const last = r[r.length - 1];
+                if (last) setStrokes(last);
+                return r.slice(0, -1);
+              });
+              return prev;
+            }
             const next = prev.slice(0, -1);
             setRedoStack((r) => [...r, prev]);
             return next;

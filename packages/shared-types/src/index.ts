@@ -192,16 +192,57 @@ export const SaveAutosaveRequestSchema = z.object({
 });
 export type SaveAutosaveRequest = z.infer<typeof SaveAutosaveRequestSchema>;
 
+export const OverlayToolSchema = z.enum([
+  "pen",
+  "highlighter",
+  "arrow",
+  "rect",
+  "ellipse",
+  "eraser",
+]);
+export type OverlayTool = z.infer<typeof OverlayToolSchema>;
+
+export const OverlayToolStateSchema = z.object({
+  tool: OverlayToolSchema,
+  color: z.string().min(4).max(32),
+  strokeWidth: z.number().min(1).max(32),
+});
+export type OverlayToolState = z.infer<typeof OverlayToolStateSchema>;
+
+export const OverlayActionSchema = z.enum(["undo", "redo", "clear"]);
+export type OverlayAction = z.infer<typeof OverlayActionSchema>;
+
+export const RegionRectSchema = z.object({
+  x: z.number(),
+  y: z.number(),
+  width: z.number().positive(),
+  height: z.number().positive(),
+});
+export type RegionRect = z.infer<typeof RegionRectSchema>;
+
+export const SaveScreenshotResultSchema = z.object({
+  canceled: z.boolean(),
+  filePath: z.string().nullable(),
+});
+export type SaveScreenshotResult = z.infer<typeof SaveScreenshotResultSchema>;
+
 export const IPC_CHANNELS = {
   overlayActivate: "overlay:activate",
   overlayDeactivate: "overlay:deactivate",
   overlaySetClickThrough: "overlay:set-click-through",
   overlaySetFrozen: "overlay:set-frozen",
   overlayClear: "overlay:clear",
+  overlayAction: "overlay:action",
+  overlayActionRequested: "overlay:action-requested",
+  overlaySetToolState: "overlay:set-tool-state",
+  overlayGetToolState: "overlay:get-tool-state",
+  overlayToolStateChanged: "overlay:tool-state-changed",
   overlayGetState: "overlay:get-state",
   overlayStateChanged: "overlay:state-changed",
   overlayClearRequested: "overlay:clear-requested",
   screenshotCaptureScreen: "screenshot:capture-screen",
+  screenshotSaveScreen: "screenshot:save-screen",
+  screenshotSaveRegion: "screenshot:save-region",
   projectOpen: "project:open",
   projectSave: "project:save",
   projectGetRecent: "project:get-recent",
@@ -222,12 +263,19 @@ export interface DesktopAPI {
     setClickThrough(enabled: boolean): Promise<OverlayState>;
     setFrozen(enabled: boolean): Promise<OverlayState>;
     clear(): Promise<void>;
+    sendAction(action: OverlayAction): Promise<void>;
+    setToolState(state: OverlayToolState): Promise<OverlayToolState>;
+    getToolState(): Promise<OverlayToolState>;
     getState(): Promise<OverlayState>;
     onStateChanged(callback: (state: OverlayState) => void): () => void;
     onClearRequested(callback: () => void): () => void;
+    onActionRequested(callback: (action: OverlayAction) => void): () => void;
+    onToolStateChanged(callback: (state: OverlayToolState) => void): () => void;
   };
   screenshot: {
     captureScreen(displayId?: number): Promise<string | null>;
+    saveScreen(displayId?: number): Promise<SaveScreenshotResult>;
+    saveRegion(region: RegionRect, displayId?: number): Promise<SaveScreenshotResult>;
   };
   project: {
     open(filePath?: string): Promise<OpenProjectResult>;

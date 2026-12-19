@@ -1,5 +1,6 @@
 import React, { useRef, useState } from "react";
 import {
+  Camera,
   Circle,
   Eraser,
   Highlighter,
@@ -151,6 +152,27 @@ export function ScreenAnnotationPage(): React.ReactElement {
               type="button"
               onClick={() =>
                 void runOverlayAction(async () => {
+                  const res = await window.desktopAPI!.screenshot.saveScreen(selectedDisplayId);
+                  if (!res.canceled && res.filePath) {
+                    setStatusMessage(`Saved screenshot to ${res.filePath.split(/[/\\]/).pop() ?? res.filePath}`);
+                  }
+                })
+              }
+              className="flex h-9 items-center gap-2 rounded-md border px-3 text-[12px] font-medium"
+              style={{
+                backgroundColor: "var(--bg-elevated)",
+                borderColor: "var(--border-subtle)",
+                color: "var(--text-primary)",
+              }}
+            >
+              <Camera size={14} strokeWidth={1.5} />
+              <span>Save screenshot</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                void runOverlayAction(async () => {
                   await window.desktopAPI!.overlay.clear();
                 })
               }
@@ -193,6 +215,10 @@ export function ScreenAnnotationPage(): React.ReactElement {
             <div className="flex items-center gap-2">
               <span className="keycap">Ctrl+Shift+X</span>
               <span>Toggle click-through</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="keycap">Ctrl+Shift+F</span>
+              <span>Freeze screen</span>
             </div>
           </div>
         </div>

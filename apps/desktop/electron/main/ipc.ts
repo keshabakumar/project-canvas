@@ -13,6 +13,9 @@ import { z } from "zod";
 import {
   IPC_CHANNELS,
   MAX_IPC_PAYLOAD_BYTES,
+  OverlayActionSchema,
+  OverlayToolStateSchema,
+  RegionRectSchema,
   SaveAutosaveRequestSchema,
   SaveProjectRequestSchema,
   ThemeModeSchema,
@@ -21,7 +24,9 @@ import {
   type OpenProjectResult,
   type ProjectSummary,
   type SaveProjectResult,
+  type SaveScreenshotResult,
 } from "@project-canvas/shared-types";
+import { clampScaledRect } from "@project-canvas/drawing-core";
 import {
   PROJECT_FILE_EXTENSION,
   readProjectArchive,
@@ -104,31 +109,114 @@ export function registerIpcHandlers(
     overlayManager.clear();
   });
 
+  ipcMain.handle(IPC_CHANNELS.overlayAction, (_event, rawAction: unknown) => {
+    overlayManager.sendAction(OverlayActionSchema.parse(rawAction));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.overlaySetToolState, (_event, rawState: unknown) => {
+    return overlayManager.setToolState(OverlayToolStateSchema.parse(rawState));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.overlayGetToolState, () => {
+    return overlayManager.getToolState();
+  });
+
   ipcMain.handle(IPC_CHANNELS.overlayGetState, () => {
     return overlayManager.getState();
   });
 
-  ipcMain.handle(IPC_CHANNELS.screenshotCaptureScreen, async (_event, displayId: unknown) => {
-    const parsedId = optionalDisplayIdSchema.parse(displayId);
+  async function captureDisplayImage(displayId?: number) {
     const displays = screen.getAllDisplays();
     const target =
-      parsedId !== undefined
-        ? (displays.find((d) => d.id === parsedId) ?? screen.getPrimaryDisplay())
+      displayId !== undefined
+        ? (displays.find((d) => d.id === displayId) ?? screen.getPrimaryDisplay())
         : screen.getPrimaryDisplay();
+
+    const width = Math.max(1, Math.round(target.bounds.width * target.scaleFactor));
+    const height = Math.max(1, Math.round(target.bounds.height * target.scaleFactor));
 
     const sources = await desktopCapturer.getSources({
       types: ["screen"],
       thumbnailSize: {
-        width: Math.min(target.bounds.width, 1920),
-        height: Math.min(target.bounds.height, 1080),
+        width: Math.min(width, 3840),
+        height: Math.min(height, 2160),
       },
     });
     const matched = sources.find((s) => s.display_id === String(target.id)) ?? sources[0];
     if (!matched || matched.thumbnail.isEmpty()) {
-      return null;
+      return { image: null, display: target };
     }
-    return matched.thumbnail.toDataURL();
+    return { image: matched.thumbnail, display: target };
+  }
+
+  ipcMain.handle(IPC_CHANNELS.screenshotCaptureScreen, async (_event, displayId: unknown) => {
+    const parsedId = optionalDisplayIdSchema.parse(displayId);
+    const { image } = await captureDisplayImage(parsedId ?? overlayManager.getActiveDisplayId());
+    return image ? image.toDataURL() : null;
   });
+
+  ipcMain.handle(
+    IPC_CHANNELS.screenshotSaveScreen,
+    async (_event, displayId: unknown): Promise<SaveScreenshotResult> => {
+      const parsedId = optionalDisplayIdSchema.parse(displayId);
+      const { image } = await captureDisplayImage(parsedId ?? overlayManager.getActiveDisplayId());
+      if (!image) {
+        return { canceled: true, filePath: null };
+      }
+
+      const timestamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+      const win = getMainWindow();
+      const dialogOpts: Electron.SaveDialogOptions = {
+        title: "Save screenshot as PNG",
+        defaultPath: `project-canvas-${timestamp}.png`,
+        filters: [{ name: "PNG Image", extensions: ["png"] }],
+      };
+      const result = win
+        ? await dialog.showSaveDialog(win, dialogOpts)
+        : await dialog.showSaveDialog(dialogOpts);
+      if (result.canceled || !result.filePath) {
+        return { canceled: true, filePath: null };
+      }
+
+      await writeAtomicBytes(result.filePath, image.toPNG());
+      return { canceled: false, filePath: result.filePath };
+    },
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.screenshotSaveRegion,
+    async (_event, rawRegion: unknown, displayId: unknown): Promise<SaveScreenshotResult> => {
+      const region = RegionRectSchema.parse(rawRegion);
+      const parsedId = optionalDisplayIdSchema.parse(displayId);
+      const { image, display } = await captureDisplayImage(
+        parsedId ?? overlayManager.getActiveDisplayId(),
+      );
+      if (!image) {
+        return { canceled: true, filePath: null };
+      }
+
+      const size = image.getSize();
+      const cropRect = clampScaledRect(region, display.scaleFactor, size.width, size.height);
+      const cropped = image.crop(cropRect);
+
+      const timestamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+      const win = getMainWindow();
+      const dialogOpts: Electron.SaveDialogOptions = {
+        title: "Save region capture as PNG",
+        defaultPath: `project-canvas-region-${timestamp}.png`,
+        filters: [{ name: "PNG Image", extensions: ["png"] }],
+      };
+      const result = win
+        ? await dialog.showSaveDialog(win, dialogOpts)
+        : await dialog.showSaveDialog(dialogOpts);
+      if (result.canceled || !result.filePath) {
+        return { canceled: true, filePath: null };
+      }
+
+      await writeAtomicBytes(result.filePath, cropped.toPNG());
+      return { canceled: false, filePath: result.filePath };
+    },
+  );
 
   ipcMain.handle(
     IPC_CHANNELS.projectOpen,
