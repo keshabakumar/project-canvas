@@ -7,7 +7,9 @@ dist/
 dist-electron/
 out/
 build/
+!scripts/build/
 release/
+!scripts/release/
 .turbo/
 *.tsbuildinfo
 
