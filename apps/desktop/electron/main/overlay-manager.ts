@@ -13,7 +13,7 @@ import {
 } from "@project-canvas/shared-types";
 import { createOverlayAdapter, type OverlayAdapter } from "../platform/overlay-adapter";
 
-const TOOLBAR_THICKNESS = 42;
+const TOOLBAR_THICKNESS = 44;
 const TOOLBAR_LENGTH_SINGLE = 468;
 const TOOLBAR_LENGTH_MULTI = 508;
 const TOOLBAR_EDGE_MARGIN = 14;
@@ -345,7 +345,7 @@ export class OverlayManager {
       this.dragSettleTimer = setTimeout(() => {
         this.dragSettleTimer = null;
         this.handleToolbarDragged();
-      }, 220);
+      }, 450);
     });
     win.on("moved", () => {
       if (this.dragSettleTimer) {

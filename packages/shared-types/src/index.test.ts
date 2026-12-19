@@ -133,6 +133,39 @@ describe("resolveToolbarDockState", () => {
     ).toEqual({ orientation: "horizontal", edge: "bottom" });
   });
 
+  it("switches a wide horizontal bar touching the left edge to vertical left (regression)", () => {
+    expect(
+      resolveToolbarDockState(
+        { x: 0, y: 330, width: 468, height: 42 },
+        { x: 0, y: 0, width: 1280, height: 720 },
+        "horizontal",
+        "bottom",
+      ),
+    ).toEqual({ orientation: "vertical", edge: "left" });
+  });
+
+  it("switches a wide horizontal bar touching the right edge to vertical right", () => {
+    expect(
+      resolveToolbarDockState(
+        { x: 812, y: 330, width: 468, height: 42 },
+        { x: 0, y: 0, width: 1280, height: 720 },
+        "horizontal",
+        "bottom",
+      ),
+    ).toEqual({ orientation: "vertical", edge: "right" });
+  });
+
+  it("switches a tall vertical bar touching the top edge to horizontal top", () => {
+    expect(
+      resolveToolbarDockState(
+        { x: 500, y: 0, width: 42, height: 468 },
+        { x: 0, y: 0, width: 1280, height: 720 },
+        "vertical",
+        "left",
+      ),
+    ).toEqual({ orientation: "horizontal", edge: "top" });
+  });
+
   it("preserves current orientation when floating in the center", () => {
     expect(
       resolveToolbarDockState(

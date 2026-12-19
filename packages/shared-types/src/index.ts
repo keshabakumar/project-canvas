@@ -226,15 +226,14 @@ export function resolveToolbarDockState(
   workArea: { x: number; y: number; width: number; height: number },
   currentOrientation: ToolbarOrientation,
   currentEdge: ToolbarDockEdge,
-  edgeThreshold = 130,
+  edgeThreshold = 84,
 ): { orientation: ToolbarOrientation; edge: ToolbarDockEdge } {
-  const cx = bounds.x + bounds.width / 2;
-  const cy = bounds.y + bounds.height / 2;
-
-  const distLeft = cx - workArea.x;
-  const distRight = workArea.x + workArea.width - cx;
-  const distTop = cy - workArea.y;
-  const distBottom = workArea.y + workArea.height - cy;
+  // Measure distance from the bar's OUTER edges to the display workArea edges
+  // (using center fails when a wide horizontal bar touches the left/right edge).
+  const distLeft = Math.max(0, bounds.x - workArea.x);
+  const distRight = Math.max(0, workArea.x + workArea.width - (bounds.x + bounds.width));
+  const distTop = Math.max(0, bounds.y - workArea.y);
+  const distBottom = Math.max(0, workArea.y + workArea.height - (bounds.y + bounds.height));
 
   const minHoriz = Math.min(distLeft, distRight);
   const minVert = Math.min(distTop, distBottom);
@@ -253,14 +252,17 @@ export function resolveToolbarDockState(
     };
   }
 
+  // Floating in the middle: keep current orientation, update nearest edge for popover direction
+  const cx = bounds.x + bounds.width / 2;
+  const cy = bounds.y + bounds.height / 2;
   return {
     orientation: currentOrientation,
     edge:
       currentOrientation === "vertical"
-        ? distLeft <= distRight
+        ? cx - workArea.x <= workArea.width / 2
           ? "left"
           : "right"
-        : distTop <= distBottom
+        : cy - workArea.y <= workArea.height / 2
           ? "top"
           : "bottom",
   };
