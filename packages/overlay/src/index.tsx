@@ -279,6 +279,7 @@ export const OverlayCanvas = React.forwardRef<OverlayCanvasHandle, OverlayCanvas
           height: "100%",
           display: "block",
           touchAction: "none",
+          pointerEvents: disabled ? "none" : "auto",
           cursor: disabled ? "default" : tool === "eraser" ? "cell" : "crosshair",
         }}
         onPointerDown={handlePointerDown}

@@ -6,7 +6,7 @@ import {
   Eraser,
   GripVertical,
   Highlighter,
-  MousePointerClick,
+  MousePointer2,
   MoveUpRight,
   PenTool,
   RotateCcw,
@@ -36,6 +36,10 @@ const TOOLS: Array<{
   { id: "eraser", label: "Eraser", icon: Eraser },
 ];
 
+const NO_DRAG: React.CSSProperties = {
+  WebkitAppRegion: "no-drag",
+} as React.CSSProperties;
+
 function QuickToolbarApp(): React.ReactElement {
   const [overlayState, setOverlayState] = useState<OverlayState>("drawing");
   const [toolState, setToolState] = useState<OverlayToolState>({
@@ -57,6 +61,8 @@ function QuickToolbarApp(): React.ReactElement {
     };
   }, []);
 
+  const isClickThrough = overlayState === "click-through";
+
   const updateTool = (patch: Partial<OverlayToolState>) => {
     const next = { ...toolState, ...patch };
     setToolState(next);
@@ -72,14 +78,16 @@ function QuickToolbarApp(): React.ReactElement {
         width: "100vw",
         height: "100vh",
         background: "transparent",
+        cursor: "default",
       }}
     >
       <div
         className="flex items-center gap-1 rounded-xl border px-2 py-1.5"
         style={{
-          backgroundColor: "rgba(22, 23, 26, 0.96)",
-          borderColor: "rgba(255, 255, 255, 0.14)",
+          backgroundColor: "rgba(22, 23, 26, 0.97)",
+          borderColor: "rgba(255, 255, 255, 0.16)",
           color: "#f1f3f5",
+          cursor: "default",
         }}
       >
         {/* Drag handle for repositioning toolbar freely across monitors */}
@@ -94,9 +102,28 @@ function QuickToolbarApp(): React.ReactElement {
           <GripVertical size={14} strokeWidth={1.5} />
         </div>
 
+        {/* Pointer / Click-through mode button — lets user click Windows apps, taskbar & Close normally */}
+        <button
+          type="button"
+          title="Pointer / interact with Windows (Ctrl+Shift+X)"
+          onClick={() => void window.desktopAPI?.overlay.setClickThrough(true)}
+          className="flex h-8 items-center gap-1 rounded-lg px-2 text-[11px] font-medium transition-colors"
+          style={{
+            ...NO_DRAG,
+            cursor: "pointer",
+            backgroundColor: isClickThrough ? "rgba(59, 130, 246, 0.25)" : "transparent",
+            color: isClickThrough ? "#60a5fa" : "#d1d5db",
+          }}
+        >
+          <MousePointer2 size={14} strokeWidth={1.5} />
+          <span>Cursor</span>
+        </button>
+
+        <span className="mx-1 h-5 w-px" style={{ backgroundColor: "rgba(255,255,255,0.12)" }} />
+
         {TOOLS.map((item) => {
           const Icon = item.icon;
-          const active = toolState.tool === item.id;
+          const active = !isClickThrough && toolState.tool === item.id;
           return (
             <button
               key={item.id}
@@ -104,13 +131,15 @@ function QuickToolbarApp(): React.ReactElement {
               title={item.label}
               onClick={() => {
                 updateTool({ tool: item.id });
-                if (overlayState === "click-through") {
+                if (isClickThrough) {
                   void window.desktopAPI?.overlay.setClickThrough(false);
                 }
               }}
               className="flex h-8 w-8 items-center justify-center rounded-lg transition-colors"
               style={{
-                backgroundColor: active ? "rgba(59, 130, 246, 0.22)" : "transparent",
+                ...NO_DRAG,
+                cursor: "pointer",
+                backgroundColor: active ? "rgba(59, 130, 246, 0.25)" : "transparent",
                 color: active ? "#60a5fa" : "#d1d5db",
               }}
             >
@@ -129,6 +158,8 @@ function QuickToolbarApp(): React.ReactElement {
             onClick={() => updateTool({ color: swatch })}
             className="flex h-6 w-6 items-center justify-center rounded-full border"
             style={{
+              ...NO_DRAG,
+              cursor: "pointer",
               borderColor: toolState.color === swatch ? "#ffffff" : "transparent",
             }}
           >
@@ -143,7 +174,7 @@ function QuickToolbarApp(): React.ReactElement {
           title="Undo / Restore cleared"
           onClick={() => void window.desktopAPI?.overlay.sendAction("undo")}
           className="flex h-8 w-8 items-center justify-center rounded-lg"
-          style={{ color: "#d1d5db" }}
+          style={{ ...NO_DRAG, cursor: "pointer", color: "#d1d5db" }}
         >
           <RotateCcw size={14} strokeWidth={1.5} />
         </button>
@@ -152,7 +183,7 @@ function QuickToolbarApp(): React.ReactElement {
           title="Redo"
           onClick={() => void window.desktopAPI?.overlay.sendAction("redo")}
           className="flex h-8 w-8 items-center justify-center rounded-lg"
-          style={{ color: "#d1d5db" }}
+          style={{ ...NO_DRAG, cursor: "pointer", color: "#d1d5db" }}
         >
           <RotateCw size={14} strokeWidth={1.5} />
         </button>
@@ -161,7 +192,7 @@ function QuickToolbarApp(): React.ReactElement {
           title="Clear annotations"
           onClick={() => void window.desktopAPI?.overlay.sendAction("clear")}
           className="flex h-8 w-8 items-center justify-center rounded-lg"
-          style={{ color: "#d1d5db" }}
+          style={{ ...NO_DRAG, cursor: "pointer", color: "#d1d5db" }}
         >
           <Trash2 size={14} strokeWidth={1.5} />
         </button>
@@ -174,7 +205,9 @@ function QuickToolbarApp(): React.ReactElement {
           onClick={() => void window.desktopAPI?.overlay.setFrozen(overlayState !== "frozen")}
           className="flex h-8 w-8 items-center justify-center rounded-lg"
           style={{
-            backgroundColor: overlayState === "frozen" ? "rgba(59, 130, 246, 0.22)" : "transparent",
+            ...NO_DRAG,
+            cursor: "pointer",
+            backgroundColor: overlayState === "frozen" ? "rgba(59, 130, 246, 0.25)" : "transparent",
             color: overlayState === "frozen" ? "#60a5fa" : "#d1d5db",
           }}
         >
@@ -185,33 +218,24 @@ function QuickToolbarApp(): React.ReactElement {
           title="Save screenshot (PNG)"
           onClick={() => void window.desktopAPI?.screenshot.saveScreen()}
           className="flex h-8 w-8 items-center justify-center rounded-lg"
-          style={{ color: "#d1d5db" }}
+          style={{ ...NO_DRAG, cursor: "pointer", color: "#d1d5db" }}
         >
           <Camera size={14} strokeWidth={1.5} />
         </button>
         <button
           type="button"
-          title="Toggle click-through (Ctrl+Shift+X)"
-          onClick={() =>
-            void window.desktopAPI?.overlay.setClickThrough(overlayState !== "click-through")
-          }
-          className="flex h-8 w-8 items-center justify-center rounded-lg"
-          style={{
-            backgroundColor:
-              overlayState === "click-through" ? "rgba(59, 130, 246, 0.22)" : "transparent",
-            color: overlayState === "click-through" ? "#60a5fa" : "#d1d5db",
-          }}
-        >
-          <MousePointerClick size={14} strokeWidth={1.5} />
-        </button>
-        <button
-          type="button"
           title="Close overlay (Esc)"
           onClick={() => void window.desktopAPI?.overlay.deactivate()}
-          className="flex h-8 w-8 items-center justify-center rounded-lg"
-          style={{ color: "#f87171" }}
+          className="flex h-8 items-center gap-1 rounded-lg px-2 text-[11px] font-medium"
+          style={{
+            ...NO_DRAG,
+            cursor: "pointer",
+            backgroundColor: "rgba(239, 68, 68, 0.16)",
+            color: "#f87171",
+          }}
         >
-          <X size={15} strokeWidth={1.5} />
+          <X size={14} strokeWidth={1.5} />
+          <span>Exit</span>
         </button>
       </div>
     </div>

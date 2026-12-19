@@ -69,6 +69,8 @@ function createMainWindow(): BrowserWindow {
 
   win.on("closed", () => {
     mainWindow = null;
+    // Always restore normal OS mouse control when the main window is closed
+    overlayManager?.deactivate();
   });
 
   return win;

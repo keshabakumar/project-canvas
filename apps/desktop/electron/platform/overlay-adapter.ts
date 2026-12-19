@@ -2,17 +2,33 @@ import type { BrowserWindow } from "electron";
 
 export interface OverlayAdapter {
   readonly platformName: "win32" | "darwin" | "linux";
-  configureWindow(win: BrowserWindow): void;
+  configureOverlayWindow(win: BrowserWindow): void;
+  configureToolbarWindow(win: BrowserWindow): void;
+  raiseToolbar(win: BrowserWindow): void;
   setClickThrough(win: BrowserWindow, enabled: boolean): void;
 }
 
 class WindowsOverlayAdapter implements OverlayAdapter {
   readonly platformName = "win32" as const;
 
-  configureWindow(win: BrowserWindow): void {
-    win.setAlwaysOnTop(true, "screen-saver");
+  configureOverlayWindow(win: BrowserWindow): void {
+    // Keep the drawing canvas strictly BELOW the floating toolbar z-level
+    win.setAlwaysOnTop(true, "pop-up-menu", 0);
     win.setSkipTaskbar(true);
     win.setHasShadow(false);
+  }
+
+  configureToolbarWindow(win: BrowserWindow): void {
+    // Highest practical level with higher relativeLevel so it can NEVER be buried under the overlay
+    win.setAlwaysOnTop(true, "screen-saver", 2);
+    win.setSkipTaskbar(true);
+    win.setHasShadow(false);
+  }
+
+  raiseToolbar(win: BrowserWindow): void {
+    if (win.isDestroyed()) return;
+    win.setAlwaysOnTop(true, "screen-saver", 2);
+    win.moveTop();
   }
 
   setClickThrough(win: BrowserWindow, enabled: boolean): void {
@@ -23,10 +39,22 @@ class WindowsOverlayAdapter implements OverlayAdapter {
 class MacOSOverlayAdapter implements OverlayAdapter {
   readonly platformName = "darwin" as const;
 
-  configureWindow(win: BrowserWindow): void {
-    win.setAlwaysOnTop(true, "screen-saver");
+  configureOverlayWindow(win: BrowserWindow): void {
+    win.setAlwaysOnTop(true, "pop-up-menu", 0);
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     win.setHasShadow(false);
+  }
+
+  configureToolbarWindow(win: BrowserWindow): void {
+    win.setAlwaysOnTop(true, "screen-saver", 2);
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    win.setHasShadow(false);
+  }
+
+  raiseToolbar(win: BrowserWindow): void {
+    if (win.isDestroyed()) return;
+    win.setAlwaysOnTop(true, "screen-saver", 2);
+    win.moveTop();
   }
 
   setClickThrough(win: BrowserWindow, enabled: boolean): void {
@@ -37,10 +65,21 @@ class MacOSOverlayAdapter implements OverlayAdapter {
 class LinuxOverlayAdapter implements OverlayAdapter {
   readonly platformName = "linux" as const;
 
-  configureWindow(win: BrowserWindow): void {
-    win.setAlwaysOnTop(true, "floating");
+  configureOverlayWindow(win: BrowserWindow): void {
+    win.setAlwaysOnTop(true, "floating", 0);
     win.setSkipTaskbar(true);
     // Note: Wayland compositors may limit always-on-top & global positioning compared to X11.
+  }
+
+  configureToolbarWindow(win: BrowserWindow): void {
+    win.setAlwaysOnTop(true, "screen-saver", 2);
+    win.setSkipTaskbar(true);
+  }
+
+  raiseToolbar(win: BrowserWindow): void {
+    if (win.isDestroyed()) return;
+    win.setAlwaysOnTop(true, "screen-saver", 2);
+    win.moveTop();
   }
 
   setClickThrough(win: BrowserWindow, enabled: boolean): void {

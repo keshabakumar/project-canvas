@@ -1,4 +1,4 @@
-import { BrowserWindow, screen } from "electron";
+import { BrowserWindow, globalShortcut, screen } from "electron";
 import path from "node:path";
 import {
   IPC_CHANNELS,
@@ -10,8 +10,9 @@ import {
 } from "@project-canvas/shared-types";
 import { createOverlayAdapter, type OverlayAdapter } from "../platform/overlay-adapter";
 
-const TOOLBAR_WIDTH = 660;
-const TOOLBAR_HEIGHT = 60;
+// Sized generously so no button (including Cursor and Exit) is ever clipped on any DPI scale
+const TOOLBAR_WIDTH = 780;
+const TOOLBAR_HEIGHT = 64;
 const TOOLBAR_BOTTOM_MARGIN = 28;
 
 export interface WindowTarget {
@@ -24,6 +25,7 @@ export class OverlayManager {
   private toolbarWindow: BrowserWindow | null = null;
   private state: OverlayState = "inactive";
   private activeDisplayId: number | undefined;
+  private escapeRegistered = false;
   private toolState: OverlayToolState = {
     tool: "pen",
     color: "#ef4444",
@@ -57,8 +59,21 @@ export class OverlayManager {
     return () => this.listeners.delete(listener);
   }
 
+  private syncEscapeShortcut(state: OverlayState): void {
+    const shouldTrapEscape = state === "drawing" || state === "frozen";
+    if (shouldTrapEscape && !this.escapeRegistered) {
+      this.escapeRegistered = globalShortcut.register("Escape", () => {
+        this.deactivate();
+      });
+    } else if (!shouldTrapEscape && this.escapeRegistered) {
+      globalShortcut.unregister("Escape");
+      this.escapeRegistered = false;
+    }
+  }
+
   private emitState(next: OverlayState): void {
     this.state = next;
+    this.syncEscapeShortcut(next);
     for (const listener of this.listeners) {
       listener(next);
     }
@@ -78,6 +93,12 @@ export class OverlayManager {
     const resolved = match ?? screen.getPrimaryDisplay();
     this.activeDisplayId = resolved.id;
     return resolved;
+  }
+
+  private keepToolbarAboveOverlay(): void {
+    if (this.toolbarWindow && !this.toolbarWindow.isDestroyed() && this.toolbarWindow.isVisible()) {
+      this.adapter.raiseToolbar(this.toolbarWindow);
+    }
   }
 
   private ensureOverlayWindow(displayId?: number): BrowserWindow {
@@ -109,7 +130,13 @@ export class OverlayManager {
       },
     });
 
-    this.adapter.configureWindow(win);
+    this.adapter.configureOverlayWindow(win);
+
+    // Every time the user clicks/focuses the overlay to draw, immediately re-raise
+    // the floating toolbar above it so Windows can never bury the controls.
+    win.on("focus", () => {
+      this.keepToolbarAboveOverlay();
+    });
 
     const target = this.getOverlayTarget();
     if (target.devUrl) {
@@ -121,6 +148,9 @@ export class OverlayManager {
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.on("closed", () => {
       this.overlayWindow = null;
+      if (this.toolbarWindow && !this.toolbarWindow.isDestroyed()) {
+        this.toolbarWindow.hide();
+      }
       if (this.state !== "inactive") {
         this.emitState("inactive");
       }
@@ -130,22 +160,26 @@ export class OverlayManager {
     return win;
   }
 
-  private ensureToolbarWindow(displayId?: number): BrowserWindow {
+  private ensureToolbarWindow(overlayWin: BrowserWindow, displayId?: number): BrowserWindow {
     const targetDisplay = this.resolveTargetDisplay(displayId);
     const { workArea } = targetDisplay;
-    const x = Math.round(workArea.x + (workArea.width - TOOLBAR_WIDTH) / 2);
+    const width = Math.min(TOOLBAR_WIDTH, Math.max(360, workArea.width - 24));
+    const x = Math.round(workArea.x + (workArea.width - width) / 2);
     const y = Math.round(workArea.y + workArea.height - TOOLBAR_HEIGHT - TOOLBAR_BOTTOM_MARGIN);
 
     if (this.toolbarWindow && !this.toolbarWindow.isDestroyed()) {
-      this.toolbarWindow.setPosition(x, y);
+      this.toolbarWindow.setBounds({ x, y, width, height: TOOLBAR_HEIGHT });
+      this.adapter.configureToolbarWindow(this.toolbarWindow);
       return this.toolbarWindow;
     }
 
     const win = new BrowserWindow({
       x,
       y,
-      width: TOOLBAR_WIDTH,
+      width,
       height: TOOLBAR_HEIGHT,
+      // Owned by overlayWin so the OS window manager guarantees it stays strictly above the canvas
+      parent: overlayWin,
       frame: false,
       transparent: true,
       resizable: false,
@@ -167,7 +201,7 @@ export class OverlayManager {
       },
     });
 
-    this.adapter.configureWindow(win);
+    this.adapter.configureToolbarWindow(win);
 
     const target = this.getToolbarTarget();
     if (target.devUrl) {
@@ -193,6 +227,8 @@ export class OverlayManager {
         this.toolbarWindow.hide();
       }
       if (this.overlayWindow && !this.overlayWindow.isDestroyed()) {
+        // Always restore ignore-mouse-events=true before hiding so nothing ever blocks clicks
+        this.adapter.setClickThrough(this.overlayWindow, true);
         this.overlayWindow.hide();
       }
       this.emitState(next);
@@ -200,24 +236,25 @@ export class OverlayManager {
     }
 
     const overlay = this.ensureOverlayWindow(displayId);
-    const toolbar = this.ensureToolbarWindow(displayId);
+    const toolbar = this.ensureToolbarWindow(overlay, displayId);
 
+    this.adapter.configureOverlayWindow(overlay);
     this.adapter.setClickThrough(overlay, next === "click-through");
 
     if (!overlay.isVisible()) {
       overlay.showInactive();
     }
     if (!toolbar.isVisible()) {
-      toolbar.showInactive();
+      toolbar.show();
     }
 
-    // Keep quick toolbar strictly above the overlay window even during drawing/freeze
-    toolbar.setAlwaysOnTop(true, process.platform === "linux" ? "floating" : "screen-saver");
-    toolbar.moveTop();
+    // Re-assert toolbar strictly above overlay after any visibility/state change
+    this.adapter.raiseToolbar(toolbar);
 
+    // If entering drawing or frozen mode, focus toolbar rather than overlay so controls
+    // stay immediately accessible and the OS never elevates the full-screen canvas above them.
     if (next === "drawing" || next === "frozen") {
-      overlay.focus();
-      toolbar.moveTop();
+      this.adapter.raiseToolbar(toolbar);
     }
 
     this.emitState(next);
@@ -263,6 +300,7 @@ export class OverlayManager {
   }
 
   destroy(): void {
+    this.syncEscapeShortcut("inactive");
     if (this.toolbarWindow && !this.toolbarWindow.isDestroyed()) {
       this.toolbarWindow.destroy();
     }
