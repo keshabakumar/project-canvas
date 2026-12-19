@@ -1,8 +1,10 @@
 import { spawn } from "node:child_process";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 
+const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, "..");
 
@@ -26,35 +28,37 @@ async function start() {
   await server.listen();
   const devUrl = server.resolvedUrls?.local[0] ?? "http://localhost:5173/";
 
-  const electronBin = path.join(
-    root,
-    "node_modules",
-    ".bin",
-    process.platform === "win32" ? "electron.cmd" : "electron",
-  );
+  // Resolve the actual Electron executable path so spaces/+ in folder paths never break spawn
+  const electronExe = require("electron");
+  const childEnv = { ...process.env, VITE_DEV_SERVER_URL: devUrl };
+  delete childEnv.ELECTRON_RUN_AS_NODE;
 
-  const electronProc = spawn(electronBin, ["."], {
+  const electronProc = spawn(electronExe, ["."], {
     cwd: root,
     stdio: "inherit",
-    shell: process.platform === "win32",
-    env: {
-      ...process.env,
-      VITE_DEV_SERVER_URL: devUrl,
-    },
+    env: childEnv,
   });
 
-  const cleanup = async () => {
+  let shuttingDown = false;
+  const cleanup = async (code = 0) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     await server.close();
-    process.exit(0);
+    process.exit(code);
   };
 
-  electronProc.on("exit", () => {
-    void cleanup();
+  electronProc.on("error", (err) => {
+    console.error("Failed to launch Electron:", err);
+    void cleanup(1);
+  });
+
+  electronProc.on("exit", (code) => {
+    void cleanup(code ?? 0);
   });
 
   process.on("SIGINT", () => {
     electronProc.kill();
-    void cleanup();
+    void cleanup(0);
   });
 }
 
