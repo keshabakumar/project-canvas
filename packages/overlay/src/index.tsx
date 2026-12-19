@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import {
   createStrokeId,
+  getToolCursor,
   hitTestStroke,
   recognizeShapeFromStroke,
   shapeToPoints,
@@ -454,13 +455,7 @@ export const OverlayCanvas = React.forwardRef<OverlayCanvasHandle, OverlayCanvas
             display: "block",
             touchAction: "none",
             pointerEvents: disabled ? "none" : "auto",
-            cursor: disabled
-              ? "default"
-              : tool === "eraser"
-                ? "cell"
-                : tool === "text"
-                  ? "text"
-                  : "crosshair",
+            cursor: disabled ? "default" : getToolCursor(tool, color),
           }}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}

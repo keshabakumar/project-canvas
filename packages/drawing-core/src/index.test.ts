@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   clampScaledRect,
   distanceBetween,
+  getToolCursor,
   hitTestStroke,
   pointToSegmentDistance,
   recognizeShapeFromStroke,
@@ -227,5 +228,22 @@ describe("shape recognition (hold-to-autocorrect)", () => {
       };
     });
     expect(recognizeShapeFromStroke(pts)).toBeNull();
+  });
+
+  it("returns tool-specific SVG data-URL cursors for eraser, pen, marker, and shapes", () => {
+    expect(getToolCursor("eraser")).toContain("data:image/svg+xml");
+    expect(getToolCursor("pen", "#3b82f6")).toContain("data:image/svg+xml");
+    expect(getToolCursor("marker", "#eab308")).toContain("data:image/svg+xml");
+    expect(getToolCursor("highlighter", "#eab308")).toContain("data:image/svg+xml");
+    expect(getToolCursor("marquee")).toContain("data:image/svg+xml");
+    expect(getToolCursor("circle-select")).toContain("data:image/svg+xml");
+    expect(getToolCursor("arrow")).toContain("data:image/svg+xml");
+    expect(getToolCursor("rect")).toContain("data:image/svg+xml");
+    expect(getToolCursor("ellipse")).toContain("data:image/svg+xml");
+    expect(getToolCursor("sticky")).toContain("data:image/svg+xml");
+    expect(getToolCursor("select")).toBe("default");
+    expect(getToolCursor("pan")).toBe("grab");
+    expect(getToolCursor("text")).toBe("text");
+    expect(getToolCursor("pen", "transparent")).toContain("data:image/svg+xml");
   });
 });

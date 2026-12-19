@@ -43,7 +43,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import { recognizeShapeFromStroke } from "@project-canvas/drawing-core";
+import { getToolCursor, recognizeShapeFromStroke } from "@project-canvas/drawing-core";
 import {
   BOARD_COLOR_PRESETS,
   FILL_PALETTE,
@@ -1958,19 +1958,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     };
   }, [toolMenu, canvasMenu]);
 
-  const cursorStyle =
-    hoverCursor ??
-    (tool === "pan"
-      ? "grab"
-      : tool === "zoom"
-        ? "zoom-in"
-        : tool === "select"
-          ? "default"
-          : tool === "eraser"
-            ? "cell"
-            : tool === "text"
-              ? "text"
-              : "crosshair");
+  const cursorStyle = hoverCursor ?? getToolCursor(tool, stroke);
 
   return (
     <div className="flex h-full w-full min-h-0 flex-col">

@@ -16,7 +16,7 @@ import {
   type PdfAnnotationStroke,
   type PdfAnnotationsByPage,
 } from "@project-canvas/pdf-engine";
-import { ANNOTATION_COLORS } from "@project-canvas/drawing-core";
+import { ANNOTATION_COLORS, getToolCursor } from "@project-canvas/drawing-core";
 import { useAppStore } from "../stores/useAppStore";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -486,8 +486,8 @@ export function PdfWorkspacePage(): React.ReactElement {
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
               onPointerCancel={handlePointerUp}
-              className="absolute inset-0 cursor-crosshair"
-              style={{ touchAction: "none" }}
+              className="absolute inset-0"
+              style={{ touchAction: "none", cursor: getToolCursor(pdfTool, color) }}
             />
           </div>
         )}

@@ -138,3 +138,5 @@ export {
   shapeToPoints,
   type RecognizedShape,
 } from "./shape-recognition";
+
+export { getToolCursor } from "./cursors";
