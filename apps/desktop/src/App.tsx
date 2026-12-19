@@ -2,6 +2,7 @@ import React, { useEffect } from "react";
 import { X } from "lucide-react";
 import { Sidebar } from "./components/Sidebar";
 import { TopToolbar } from "./components/TopToolbar";
+import { WorkspaceErrorBoundary } from "./components/WorkspaceErrorBoundary";
 import { HomePage } from "./pages/HomePage";
 import { WhiteboardPage } from "./pages/WhiteboardPage";
 import { ScreenAnnotationPage } from "./pages/ScreenAnnotationPage";
@@ -146,7 +147,9 @@ export function App(): React.ReactElement {
       <div className="flex min-w-0 flex-1 flex-col">
         <TopToolbar />
         <main className="relative min-h-0 flex-1 overflow-hidden">
-          {renderContent()}
+          <WorkspaceErrorBoundary resetKey={activeRoute}>
+            {renderContent()}
+          </WorkspaceErrorBoundary>
 
           {statusMessage ? (
             <div

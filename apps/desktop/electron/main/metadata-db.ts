@@ -208,7 +208,7 @@ export class MetadataDatabase {
          INNER JOIN projects p ON p.id = r.project_id
          LEFT JOIN pages pg ON pg.project_id = p.id
          GROUP BY p.id
-         ORDER BY r.last_opened_at DESC
+         ORDER BY r.last_opened_at DESC, r.rowid DESC
          LIMIT ?`,
       )
       .all(limit) as Array<{
