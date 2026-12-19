@@ -1,62 +1,58 @@
 # Project Canvas
 
-Local-first, cross-platform desktop visual productivity application combining an infinite whiteboard, transparent screen annotation, PDF markup, network topology design, presentation mode, and screen recording.
+Local-first, cross-platform desktop visual productivity application combining an infinite whiteboard, transparent screen annotation, PDF markup, network topology design, presentation mode, screen recording, and an optional local LAN collaboration host.
 
-> **Status:** Architecture & implementation blueprint finalized (`v1.0`). Repository is currently scaffolded for Sprint 1 (desktop foundation).
+> **Status:** All application modules (Milestones 0–9) are implemented and unit-tested. See [Release Checklist (`docs/RELEASE-CHECKLIST.md`)](./docs/RELEASE-CHECKLIST.md) for remaining external release tasks (code signing, app icons, OS-specific Wayland/macOS QA, and `PC-010` license selection).
 
-## Product Foundation
+## Key Features Implemented
 
-| Decision | Value |
-| --- | --- |
-| Working Name | Project Canvas (temporary) |
-| Platforms | Windows, macOS, Linux |
-| Architecture | Offline-first, local-only data ownership |
-| Distribution | Installer + portable builds where supported |
-| Primary Workflow | Whiteboard + screen annotation |
-| Additional Modules | Network topology toolkit, screenshot/freeze screen, PDF annotation, presentation, screen recording, LAN collaboration |
-| License | Undecided (`PC-010`) — all rights reserved until finalized |
-
-## Engineering Principles
-
-1. **Offline-first:** Core functionality must not depend on internet access.
-2. **Local data ownership:** Projects and recordings stay on the user's device.
-3. **Modular architecture:** Major engines live in independent workspace packages.
-4. **Cross-platform consistency:** Shared app logic with OS-specific adapters for desktop integration.
-5. **Performance:** Smooth 60 FPS drawing and responsive screen annotation targets.
-6. **Extensibility:** New tools integrate without rewriting the application shell.
-
-## Planned Stack
-
-- **Desktop runtime:** Electron (main / preload / platform adapters)
-- **UI:** React, TypeScript, Vite, Tailwind CSS, shadcn/ui + Radix UI, Lucide React
-- **State & validation:** Zustand, Zod
-- **Engines:** `@excalidraw/excalidraw` (whiteboard), custom Canvas/SVG (overlay), `pdfjs-dist` (PDF rendering)
-- **Storage:** `.pcanvas` ZIP-based project archives + SQLite (`better-sqlite3`, subject to ABI compatibility testing) for metadata & indexes
-- **Media:** Desktop capture APIs + MediaRecorder, FFmpeg for post-processing
-- **LAN collaboration (planned):** Yjs + WebSocket hosted locally on one peer
-- **Tooling:** pnpm workspaces, Turborepo, Vitest, Playwright, ESLint, Prettier, Pino, `electron-builder`
+- **Whiteboard:** Multi-page `@excalidraw/excalidraw` canvas with inline page rename/delete, offline dark/light theme sync, and portable ZIP `.pcanvas` archives (`fflate`).
+- **Crash-safe local storage:** Built-in SQLite metadata index (`node:sqlite`, WAL mode, zero native rebuilds) + atomic temp-and-rename saves + debounced background autosave recovery snapshots.
+- **Screen annotation overlay:** Explicit 4-state machine (`inactive`, `drawing`, `click-through`, `frozen`), separate draggable always-on-top Quick Toolbar window so click-through never locks controls, undo-after-clear restoration, and global shortcuts (`Ctrl+Shift+A`, `Ctrl+Shift+X`, `Ctrl+Shift+F`).
+- **Screenshot & freeze screen:** Full-screen & HiDPI-clamped region PNG capture and freeze-screen mode preserving drawn annotations.
+- **PDF workspace:** Offline `pdfjs-dist` rendering, zoom & page navigation, normalized annotation overlay layer, and non-destructive annotated PDF export via `pdf-lib`.
+- **Network designer:** Device library, IP/VLAN/hostname inspector, draggable canvas, smart links, starter templates (`Office LAN`, `DMZ & App Tier`), and SVG/JSON export.
+- **Presentation mode:** Full-screen stage, frame strip, keyboard navigation, laser pointer, and spotlight lens.
+- **Screen & audio recording:** `desktopCapturer` + `MediaRecorder` with disk-backed chunk streaming, SQLite recordings library, and system FFmpeg detection.
+- **LAN collaboration host (`apps/server`):** Standalone Yjs + WebSocket server with timing-safe room-token authentication and disk persistence (no cloud infrastructure).
 
 ## Repository Layout
 
 ```text
 project-canvas/
 ├── apps/
-│   ├── desktop/              # Electron main/preload/platform + React renderer
-│   └── server/               # Optional future LAN collaboration host
+│   ├── desktop/              # Electron main/preload/platform + React renderer (index, overlay, toolbar)
+│   └── server/               # Local LAN collaboration host (Yjs + WebSocket)
 ├── packages/
-│   ├── ui/                   # Reusable UI components & design tokens
-│   ├── drawing-core/         # Drawing types, geometry, and tools
-│   ├── whiteboard/           # Infinite canvas integration
-│   ├── overlay/              # Transparent screen overlay & state machine
-│   ├── pdf-engine/           # PDF rendering and annotation layer
-│   ├── network-toolkit/      # Network device library & topology tools
-│   ├── media-engine/         # Screenshot, freeze, recording & FFmpeg pipeline
-│   ├── project-storage/      # .pcanvas archive format, SQLite & autosave
-│   └── shared-types/         # Shared contracts & IPC schemas
-├── resources/                # Static icons, fonts, network device assets, templates
-├── docs/                     # PRD, architecture, database, IPC, and testing specs
-├── scripts/                  # Build, release, and validation scripts
-└── Project_Canvas_Technical_Implementation_Blueprint.md
+│   ├── drawing-core/         # Geometry, stroke models, hit-testing, HiDPI crop clamping
+│   ├── media-engine/         # Recording MIME selection and duration/size formatters
+│   ├── network-toolkit/      # Device catalog, topology templates, graph helpers, SVG export
+│   ├── overlay/              # DPR-aware HTML5 annotation canvas with undo-after-clear
+│   ├── pdf-engine/           # Normalized PDF annotations + pdf-lib export pipeline
+│   ├── project-storage/      # ZIP .pcanvas archive read/write + legacy JSON fallback
+│   ├── shared-types/         # Zod schemas, IPC channels, DesktopAPI, overlay state machine
+│   └── whiteboard/           # Excalidraw integration wrapper
+├── docs/                     # PRD, Architecture, Database, IPC, Testing, Release Checklist
+└── scripts/                  # Build, release, and validation scripts
+```
+
+## Quick Start
+
+Prerequisites: Node.js `>=22.0.0`, pnpm `>=9.0.0`.
+
+```bash
+pnpm install
+pnpm test         # Run unit & integration tests across packages and server
+pnpm typecheck    # Typecheck all workspaces via Turborepo
+pnpm build        # Build Electron main, sandboxed preload, and Vite renderer
+pnpm dev          # Launch the desktop app locally
+pnpm package:win  # Build unpacked Windows development package
+```
+
+To run the optional LAN collaboration host:
+
+```bash
+pnpm --filter @project-canvas/server start
 ```
 
 ## Documentation
@@ -67,39 +63,8 @@ project-canvas/
 - [Data Model & Storage (`docs/DATABASE.md`)](./docs/DATABASE.md)
 - [IPC Contracts (`docs/IPC-CONTRACTS.md`)](./docs/IPC-CONTRACTS.md)
 - [Testing & QA (`docs/TESTING.md`)](./docs/TESTING.md)
+- [Release Checklist (`docs/RELEASE-CHECKLIST.md`)](./docs/RELEASE-CHECKLIST.md)
 - [Security Policy (`SECURITY.md`)](./SECURITY.md)
-
-## Getting Started (Sprint 1)
-
-This repository currently contains the monorepo scaffold and specifications; dependencies are added incrementally starting in Sprint 1 rather than all upfront.
-
-Prerequisites:
-- Node.js LTS (`>=22.0.0`)
-- pnpm (`>=9.0.0`)
-
-```bash
-# Once Sprint 1 dependencies are added:
-pnpm install
-pnpm dev
-```
-
-## Roadmap Summary
-
-| Milestone | Scope | Estimate |
-| --- | --- | --- |
-| 0 | Engineering foundation (Electron + React shell) | Week 1 |
-| 1 | Application UI & design system | Weeks 2–3 |
-| 2 | Whiteboard engine, pages & `.pcanvas` storage | Weeks 4–6 |
-| 3 | Transparent screen overlay & annotation tools | Weeks 7–9 |
-| 4 | Screenshot & freeze-screen workflows | Week 10 |
-| 5 | PDF viewer & annotation export | Weeks 11–12 |
-| 6 | Network topology toolkit | Weeks 13–14 |
-| 7 | Presentation mode | Week 15 |
-| 8 | Screen & audio recording | Weeks 16–17 |
-| 9 | LAN collaboration (Yjs + WebSocket) | Weeks 18–19 |
-| 10 | Cross-platform packaging & release candidate | Weeks 20–22 |
-
-*Estimates are indicative for a single full-time developer.*
 
 ## License
 

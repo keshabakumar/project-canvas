@@ -74,9 +74,25 @@ const desktopAPI: DesktopAPI = {
     discardRecovery: (projectId) =>
       ipcRenderer.invoke(IPC_CHANNELS.projectDiscardRecovery, projectId),
   },
+  pdf: {
+    readBytes: (filePath) => ipcRenderer.invoke(IPC_CHANNELS.pdfReadBytes, filePath),
+    saveAnnotated: (defaultName, bytes) =>
+      ipcRenderer.invoke(IPC_CHANNELS.pdfSaveAnnotated, defaultName, bytes),
+  },
+  recording: {
+    listSources: () => ipcRenderer.invoke(IPC_CHANNELS.recordingListSources),
+    start: () => ipcRenderer.invoke(IPC_CHANNELS.recordingStart),
+    appendChunk: (id, chunk) => ipcRenderer.invoke(IPC_CHANNELS.recordingAppendChunk, id, chunk),
+    stop: (id, durationSeconds) =>
+      ipcRenderer.invoke(IPC_CHANNELS.recordingStop, id, durationSeconds),
+    list: () => ipcRenderer.invoke(IPC_CHANNELS.recordingList),
+    delete: (id) => ipcRenderer.invoke(IPC_CHANNELS.recordingDelete, id),
+    reveal: (filePath) => ipcRenderer.invoke(IPC_CHANNELS.recordingReveal, filePath),
+  },
   system: {
     getDisplays: () => ipcRenderer.invoke(IPC_CHANNELS.systemGetDisplays),
     getAppInfo: () => ipcRenderer.invoke(IPC_CHANNELS.systemGetAppInfo),
+    checkFfmpeg: () => ipcRenderer.invoke(IPC_CHANNELS.systemCheckFfmpeg),
   },
   theme: {
     set: (mode) => ipcRenderer.invoke(IPC_CHANNELS.themeSet, mode),

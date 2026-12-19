@@ -1,7 +1,22 @@
 {
-    "name":  "@project-canvas/server",
-    "version":  "0.0.0",
-    "private":  true,
-    "description":  "Optional future LAN collaboration host (Yjs + WebSocket)",
-    "type":  "module"
+  "name": "@project-canvas/server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local LAN collaboration host (Yjs + WebSocket, no cloud required)",
+  "type": "module",
+  "main": "./src/index.ts",
+  "scripts": {
+    "start": "node --experimental-strip-types ./src/cli.ts",
+    "build": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "ws": "^8.23.4",
+    "yjs": "^13.6.33"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/ws": "^8.18.2"
+  }
 }

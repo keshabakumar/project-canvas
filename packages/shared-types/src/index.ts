@@ -226,6 +226,22 @@ export const SaveScreenshotResultSchema = z.object({
 });
 export type SaveScreenshotResult = z.infer<typeof SaveScreenshotResultSchema>;
 
+export const CaptureSourceInfoSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  kind: z.enum(["screen", "window"]),
+});
+export type CaptureSourceInfo = z.infer<typeof CaptureSourceInfoSchema>;
+
+export const RecordingRecordSchema = z.object({
+  id: z.string(),
+  filePath: z.string(),
+  durationSeconds: z.number().min(0),
+  sizeBytes: z.number().min(0),
+  createdAt: z.string(),
+});
+export type RecordingRecord = z.infer<typeof RecordingRecordSchema>;
+
 export const IPC_CHANNELS = {
   overlayActivate: "overlay:activate",
   overlayDeactivate: "overlay:deactivate",
@@ -251,8 +267,18 @@ export const IPC_CHANNELS = {
   projectListRecoverable: "project:list-recoverable",
   projectRestoreRecovery: "project:restore-recovery",
   projectDiscardRecovery: "project:discard-recovery",
+  pdfReadBytes: "pdf:read-bytes",
+  pdfSaveAnnotated: "pdf:save-annotated",
+  recordingListSources: "recording:list-sources",
+  recordingStart: "recording:start",
+  recordingAppendChunk: "recording:append-chunk",
+  recordingStop: "recording:stop",
+  recordingList: "recording:list",
+  recordingDelete: "recording:delete",
+  recordingReveal: "recording:reveal",
   systemGetDisplays: "system:get-displays",
   systemGetAppInfo: "system:get-app-info",
+  systemCheckFfmpeg: "system:check-ffmpeg",
   themeSet: "theme:set",
 } as const;
 
@@ -287,9 +313,23 @@ export interface DesktopAPI {
     restoreRecovery(projectId: string): Promise<OpenProjectResult>;
     discardRecovery(projectId: string): Promise<void>;
   };
+  pdf: {
+    readBytes(filePath: string): Promise<Uint8Array>;
+    saveAnnotated(defaultName: string, bytes: Uint8Array): Promise<SaveScreenshotResult>;
+  };
+  recording: {
+    listSources(): Promise<CaptureSourceInfo[]>;
+    start(): Promise<{ id: string; filePath: string }>;
+    appendChunk(id: string, chunk: Uint8Array): Promise<void>;
+    stop(id: string, durationSeconds: number): Promise<RecordingRecord>;
+    list(): Promise<RecordingRecord[]>;
+    delete(id: string): Promise<void>;
+    reveal(filePath: string): Promise<void>;
+  };
   system: {
     getDisplays(): Promise<DisplayInfo[]>;
     getAppInfo(): Promise<AppInfo>;
+    checkFfmpeg(): Promise<boolean>;
   };
   theme: {
     set(mode: ThemeMode): Promise<void>;

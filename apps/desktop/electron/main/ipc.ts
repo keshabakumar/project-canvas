@@ -5,9 +5,12 @@ import {
   ipcMain,
   nativeTheme,
   screen,
+  shell,
   type BrowserWindow,
 } from "electron";
+import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
+import { createWriteStream, type WriteStream } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import {
@@ -20,9 +23,11 @@ import {
   SaveProjectRequestSchema,
   ThemeModeSchema,
   type AppInfo,
+  type CaptureSourceInfo,
   type DisplayInfo,
   type OpenProjectResult,
   type ProjectSummary,
+  type RecordingRecord,
   type SaveProjectResult,
   type SaveScreenshotResult,
 } from "@project-canvas/shared-types";
@@ -334,6 +339,159 @@ export function registerIpcHandlers(
       ? await dialog.showOpenDialog(win, dialogOpts)
       : await dialog.showOpenDialog(dialogOpts);
     return result.canceled ? null : (result.filePaths[0] ?? null);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.pdfReadBytes, async (_event, rawPath: unknown) => {
+    const filePath = z.string().min(1).max(2048).parse(rawPath);
+    if (path.extname(filePath).toLowerCase() !== ".pdf") {
+      throw new Error("Only .pdf files may be loaded in the PDF workspace.");
+    }
+    const buf = await fs.readFile(filePath);
+    if (buf.byteLength > MAX_IPC_PAYLOAD_BYTES) {
+      throw new Error("PDF exceeds maximum allowed local size (25 MiB).");
+    }
+    return new Uint8Array(buf);
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.pdfSaveAnnotated,
+    async (_event, rawName: unknown, rawBytes: unknown): Promise<SaveScreenshotResult> => {
+      const defaultName = z.string().min(1).max(200).parse(rawName);
+      if (!(rawBytes instanceof Uint8Array)) {
+        throw new Error("Annotated PDF payload must be binary Uint8Array.");
+      }
+      if (rawBytes.byteLength > MAX_IPC_PAYLOAD_BYTES) {
+        throw new Error("Annotated PDF exceeds maximum IPC size limit.");
+      }
+      const win = getMainWindow();
+      const dialogOpts: Electron.SaveDialogOptions = {
+        title: "Export annotated PDF",
+        defaultPath: defaultName,
+        filters: [{ name: "PDF Document", extensions: ["pdf"] }],
+      };
+      const result = win
+        ? await dialog.showSaveDialog(win, dialogOpts)
+        : await dialog.showSaveDialog(dialogOpts);
+      if (result.canceled || !result.filePath) {
+        return { canceled: true, filePath: null };
+      }
+      await writeAtomicBytes(result.filePath, rawBytes);
+      return { canceled: false, filePath: result.filePath };
+    },
+  );
+
+  // Disk-backed recording stream management so long sessions never buffer in RAM
+  const activeStreams = new Map<string, { filePath: string; stream: WriteStream }>();
+  const recordingsDir = () => path.join(app.getPath("userData"), "recordings");
+
+  ipcMain.handle(
+    IPC_CHANNELS.recordingListSources,
+    async (): Promise<CaptureSourceInfo[]> => {
+      const sources = await desktopCapturer.getSources({
+        types: ["screen", "window"],
+        thumbnailSize: { width: 1, height: 1 },
+      });
+      return sources.map((source) => ({
+        id: source.id,
+        name: source.name,
+        kind: source.id.startsWith("screen:") ? "screen" : "window",
+      }));
+    },
+  );
+
+  ipcMain.handle(IPC_CHANNELS.recordingStart, async () => {
+    const dir = recordingsDir();
+    await fs.mkdir(dir, { recursive: true });
+    const id = `rec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const filePath = path.join(dir, `${id}.webm`);
+    const stream = createWriteStream(filePath);
+    activeStreams.set(id, { filePath, stream });
+    return { id, filePath };
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.recordingAppendChunk,
+    async (_event, rawId: unknown, rawChunk: unknown) => {
+      const id = projectIdSchema.parse(rawId);
+      const entry = activeStreams.get(id);
+      if (!entry || !(rawChunk instanceof Uint8Array)) return;
+      await new Promise<void>((resolve, reject) => {
+        entry.stream.write(Buffer.from(rawChunk), (err) => {
+          if (err) reject(err);
+          else resolve();
+        });
+      });
+    },
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.recordingStop,
+    async (_event, rawId: unknown, rawDuration: unknown): Promise<RecordingRecord> => {
+      const id = projectIdSchema.parse(rawId);
+      const durationSeconds = z.number().min(0).parse(rawDuration);
+      const entry = activeStreams.get(id);
+      if (!entry) {
+        throw new Error("No active recording found for ID.");
+      }
+      activeStreams.delete(id);
+
+      await new Promise<void>((resolve) => {
+        entry.stream.end(() => resolve());
+      });
+
+      const stat = await fs.stat(entry.filePath);
+      metadataDb.insertRecording(id, entry.filePath, durationSeconds);
+      return {
+        id,
+        filePath: entry.filePath,
+        durationSeconds,
+        sizeBytes: stat.size,
+        createdAt: stat.birthtime.toISOString(),
+      };
+    },
+  );
+
+  ipcMain.handle(IPC_CHANNELS.recordingList, async (): Promise<RecordingRecord[]> => {
+    const rows = metadataDb.listRecordings();
+    const out: RecordingRecord[] = [];
+    for (const row of rows) {
+      try {
+        const stat = await fs.stat(row.filePath);
+        out.push({
+          ...row,
+          sizeBytes: stat.size,
+          createdAt: stat.birthtime.toISOString(),
+        });
+      } catch {
+        // File was deleted externally
+      }
+    }
+    return out;
+  });
+
+  ipcMain.handle(IPC_CHANNELS.recordingDelete, async (_event, rawId: unknown) => {
+    const id = projectIdSchema.parse(rawId);
+    const filePath = metadataDb.deleteRecording(id);
+    if (filePath) {
+      try {
+        await fs.unlink(filePath);
+      } catch {
+        // Already removed
+      }
+    }
+  });
+
+  ipcMain.handle(IPC_CHANNELS.recordingReveal, (_event, rawPath: unknown) => {
+    const target = z.string().min(1).max(2048).parse(rawPath);
+    shell.showItemInFolder(target);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.systemCheckFfmpeg, async () => {
+    return new Promise<boolean>((resolve) => {
+      execFile("ffmpeg", ["-version"], (error) => {
+        resolve(!error);
+      });
+    });
   });
 
   ipcMain.handle(IPC_CHANNELS.systemGetDisplays, () => {

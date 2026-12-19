@@ -5,13 +5,13 @@ import { TopToolbar } from "./components/TopToolbar";
 import { HomePage } from "./pages/HomePage";
 import { WhiteboardPage } from "./pages/WhiteboardPage";
 import { ScreenAnnotationPage } from "./pages/ScreenAnnotationPage";
+import { PdfWorkspacePage } from "./pages/PdfWorkspacePage";
+import { NetworkDesignerPage } from "./pages/NetworkDesignerPage";
+import { PresentationPage } from "./pages/PresentationPage";
+import { RecordingsPage } from "./pages/RecordingsPage";
 import {
   AssetsTemplatesPage,
-  NetworkDesignerPage,
-  PdfWorkspacePage,
-  PresentationPage,
   ProjectsPage,
-  RecordingsPage,
   SettingsPage,
 } from "./pages/ModuleWorkspacePages";
 import { useAppStore } from "./stores/useAppStore";
@@ -108,23 +108,11 @@ export function App(): React.ReactElement {
       case "overlay":
         return <ScreenAnnotationPage />;
       case "network":
-        return (
-          <div className="h-full overflow-y-auto">
-            <NetworkDesignerPage />
-          </div>
-        );
+        return <NetworkDesignerPage />;
       case "pdf":
-        return (
-          <div className="h-full overflow-y-auto">
-            <PdfWorkspacePage />
-          </div>
-        );
+        return <PdfWorkspacePage />;
       case "presentation":
-        return (
-          <div className="h-full overflow-y-auto">
-            <PresentationPage />
-          </div>
-        );
+        return <PresentationPage />;
       case "recordings":
         return (
           <div className="h-full overflow-y-auto">

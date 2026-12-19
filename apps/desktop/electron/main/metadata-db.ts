@@ -1,7 +1,11 @@
 import { DatabaseSync } from "node:sqlite";
 import fs from "node:fs";
 import path from "node:path";
-import type { ProjectDocument, ProjectSummary } from "@project-canvas/shared-types";
+import type {
+  ProjectDocument,
+  ProjectSummary,
+  RecordingRecord,
+} from "@project-canvas/shared-types";
 
 const SCHEMA_VERSION = 1;
 
@@ -239,6 +243,30 @@ export class MetadataDatabase {
          ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
       )
       .run(key, value);
+  }
+
+  insertRecording(id: string, filePath: string, durationSeconds: number): void {
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO recordings (id, project_id, file_path, duration)
+         VALUES (?, NULL, ?, ?)`,
+      )
+      .run(id, filePath, Math.max(0, Math.round(durationSeconds)));
+  }
+
+  listRecordings(): Array<Pick<RecordingRecord, "id" | "filePath" | "durationSeconds">> {
+    const rows = this.db
+      .prepare("SELECT id, file_path AS filePath, duration AS durationSeconds FROM recordings ORDER BY rowid DESC")
+      .all() as Array<{ id: string; filePath: string; durationSeconds: number }>;
+    return rows;
+  }
+
+  deleteRecording(id: string): string | null {
+    const row = this.db
+      .prepare("SELECT file_path AS filePath FROM recordings WHERE id = ?")
+      .get(id) as { filePath: string } | undefined;
+    this.db.prepare("DELETE FROM recordings WHERE id = ?").run(id);
+    return row?.filePath ?? null;
   }
 
   close(): void {

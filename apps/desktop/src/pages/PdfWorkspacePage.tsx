@@ -1,0 +1,419 @@
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  FolderOpen,
+  RotateCcw,
+  Trash2,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
+import * as pdfjsLib from "pdfjs-dist";
+import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import {
+  exportAnnotatedPdf,
+  type PdfAnnotationStroke,
+  type PdfAnnotationsByPage,
+} from "@project-canvas/pdf-engine";
+import { ANNOTATION_COLORS } from "@project-canvas/drawing-core";
+import { useAppStore } from "../stores/useAppStore";
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+
+export function PdfWorkspacePage(): React.ReactElement {
+  const lastPickedPdf = useAppStore((s) => s.lastPickedPdf);
+  const setLastPickedPdf = useAppStore((s) => s.setLastPickedPdf);
+  const setStatusMessage = useAppStore((s) => s.setStatusMessage);
+
+  const [pdfBytes, setPdfBytes] = useState<Uint8Array | null>(null);
+  const [pdfDoc, setPdfDoc] = useState<pdfjsLib.PDFDocumentProxy | null>(null);
+  const [pageNumber, setPageNumber] = useState(1);
+  const [pageCount, setPageCount] = useState(0);
+  const [zoom, setZoom] = useState(1.25);
+  const [color, setColor] = useState<string>(ANNOTATION_COLORS[0]);
+  const [annotations, setAnnotations] = useState<PdfAnnotationsByPage>({});
+  const [error, setError] = useState<string | null>(null);
+
+  const pdfCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const annotCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const activeStrokeRef = useRef<PdfAnnotationStroke | null>(null);
+  const isDrawingRef = useRef(false);
+
+  const openPdfFromDisk = async () => {
+    setError(null);
+    if (window.desktopAPI) {
+      const picked = await window.desktopAPI.project.pickPdf();
+      if (!picked) return;
+      try {
+        const bytes = await window.desktopAPI.pdf.readBytes(picked);
+        setLastPickedPdf(picked);
+        setPdfBytes(bytes);
+        setAnnotations({});
+        setPageNumber(1);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to load PDF");
+      }
+      return;
+    }
+
+    // Browser preview fallback using native file input
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "application/pdf";
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      setLastPickedPdf(file.name);
+      setPdfBytes(bytes);
+      setAnnotations({});
+      setPageNumber(1);
+    };
+    input.click();
+  };
+
+  useEffect(() => {
+    if (!pdfBytes) {
+      setPdfDoc(null);
+      setPageCount(0);
+      return;
+    }
+    let cancelled = false;
+    const loadingTask = pdfjsLib.getDocument({ data: pdfBytes.slice() });
+    void loadingTask.promise
+      .then((doc) => {
+        if (cancelled) return;
+        setPdfDoc(doc);
+        setPageCount(doc.numPages);
+        setPageNumber(1);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : "Unable to parse PDF");
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      void loadingTask.destroy();
+    };
+  }, [pdfBytes]);
+
+  // Load previously picked PDF inside Electron if available
+  useEffect(() => {
+    if (!pdfBytes && lastPickedPdf && window.desktopAPI) {
+      void window.desktopAPI.pdf
+        .readBytes(lastPickedPdf)
+        .then(setPdfBytes)
+        .catch(() => {});
+    }
+  }, [lastPickedPdf, pdfBytes]);
+
+  const redrawAnnotations = useCallback(
+    (active: PdfAnnotationStroke | null) => {
+      const canvas = annotCanvasRef.current;
+      if (!canvas) return;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      const pageStrokes = annotations[pageNumber] ?? [];
+      const toDraw = active ? [...pageStrokes, active] : pageStrokes;
+
+      for (const stroke of toDraw) {
+        if (stroke.points.length < 2) continue;
+        ctx.save();
+        ctx.strokeStyle = stroke.color;
+        ctx.lineWidth = stroke.width * zoom;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.globalAlpha = stroke.opacity;
+        ctx.beginPath();
+        const first = stroke.points[0]!;
+        ctx.moveTo(first.x * canvas.width, first.y * canvas.height);
+        for (let i = 1; i < stroke.points.length; i += 1) {
+          const pt = stroke.points[i]!;
+          ctx.lineTo(pt.x * canvas.width, pt.y * canvas.height);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+    },
+    [annotations, pageNumber, zoom],
+  );
+
+  useEffect(() => {
+    if (!pdfDoc || !pdfCanvasRef.current || !annotCanvasRef.current) return;
+    let cancelled = false;
+    let renderTask: pdfjsLib.RenderTask | null = null;
+
+    void pdfDoc.getPage(pageNumber).then((page) => {
+      if (cancelled || !pdfCanvasRef.current || !annotCanvasRef.current) return;
+      const viewport = page.getViewport({ scale: zoom });
+      const pdfCanvas = pdfCanvasRef.current;
+      const annotCanvas = annotCanvasRef.current;
+      pdfCanvas.width = Math.ceil(viewport.width);
+      pdfCanvas.height = Math.ceil(viewport.height);
+      annotCanvas.width = pdfCanvas.width;
+      annotCanvas.height = pdfCanvas.height;
+
+      const ctx = pdfCanvas.getContext("2d");
+      if (!ctx) return;
+      renderTask = page.render({ canvasContext: ctx, viewport, canvas: pdfCanvas });
+      void renderTask.promise.then(() => {
+        if (!cancelled) redrawAnnotations(null);
+      });
+    });
+
+    return () => {
+      cancelled = true;
+      renderTask?.cancel();
+    };
+  }, [pdfDoc, pageNumber, zoom, redrawAnnotations]);
+
+  useEffect(() => {
+    redrawAnnotations(activeStrokeRef.current);
+  }, [redrawAnnotations]);
+
+  const normalizedPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width))),
+      y: Math.max(0, Math.min(1, (e.clientY - rect.top) / Math.max(1, rect.height))),
+    };
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.button !== 0 || !pdfDoc) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    isDrawingRef.current = true;
+    activeStrokeRef.current = {
+      id: `pdf-st-${Date.now()}`,
+      color,
+      width: 2.5,
+      opacity: 0.9,
+      points: [normalizedPoint(e)],
+    };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!isDrawingRef.current || !activeStrokeRef.current) return;
+    activeStrokeRef.current.points.push(normalizedPoint(e));
+    redrawAnnotations(activeStrokeRef.current);
+  };
+
+  const handlePointerUp = () => {
+    if (!isDrawingRef.current || !activeStrokeRef.current) return;
+    isDrawingRef.current = false;
+    const finished = activeStrokeRef.current;
+    activeStrokeRef.current = null;
+    if (finished.points.length >= 2) {
+      setAnnotations((prev) => ({
+        ...prev,
+        [pageNumber]: [...(prev[pageNumber] ?? []), finished],
+      }));
+    }
+  };
+
+  const handleExportAnnotated = async () => {
+    if (!pdfBytes) return;
+    try {
+      const exported = await exportAnnotatedPdf(pdfBytes, annotations);
+      const baseName = (lastPickedPdf?.split(/[/\\]/).pop() ?? "document.pdf").replace(
+        /\.pdf$/i,
+        "",
+      );
+      const outName = `${baseName}-annotated.pdf`;
+
+      if (window.desktopAPI) {
+        const res = await window.desktopAPI.pdf.saveAnnotated(outName, exported);
+        if (!res.canceled && res.filePath) {
+          setStatusMessage(`Exported ${res.filePath.split(/[/\\]/).pop() ?? outName}`);
+        }
+        return;
+      }
+
+      const blob = new Blob([exported.buffer.slice(exported.byteOffset, exported.byteOffset + exported.byteLength) as ArrayBuffer], {
+        type: "application/pdf",
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = outName;
+      a.click();
+      URL.revokeObjectURL(url);
+      setStatusMessage(`Downloaded ${outName}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "PDF export failed");
+    }
+  };
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      {/* Toolbar */}
+      <div
+        className="flex h-12 shrink-0 flex-wrap items-center justify-between gap-3 border-b px-4"
+        style={{ backgroundColor: "var(--bg-sidebar)", borderColor: "var(--border-subtle)" }}
+      >
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void openPdfFromDisk()}
+            className="flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-[12px] font-medium"
+            style={{
+              backgroundColor: "var(--bg-surface)",
+              borderColor: "var(--border-subtle)",
+              color: "var(--text-primary)",
+            }}
+          >
+            <FolderOpen size={14} strokeWidth={1.5} />
+            <span>Open PDF</span>
+          </button>
+
+          {pdfDoc ? (
+            <>
+              <div className="ml-2 flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={pageNumber <= 1}
+                  onClick={() => setPageNumber((p) => Math.max(1, p - 1))}
+                  className="flex h-8 w-8 items-center justify-center rounded-md disabled:opacity-40"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  <ChevronLeft size={15} strokeWidth={1.5} />
+                </button>
+                <span className="tabular-nums text-[12px]" style={{ color: "var(--text-primary)" }}>
+                  {pageNumber} / {pageCount}
+                </span>
+                <button
+                  type="button"
+                  disabled={pageNumber >= pageCount}
+                  onClick={() => setPageNumber((p) => Math.min(pageCount, p + 1))}
+                  className="flex h-8 w-8 items-center justify-center rounded-md disabled:opacity-40"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  <ChevronRight size={15} strokeWidth={1.5} />
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setZoom((z) => Math.max(0.5, Number((z - 0.25).toFixed(2))))}
+                  className="flex h-8 w-8 items-center justify-center rounded-md"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  <ZoomOut size={14} strokeWidth={1.5} />
+                </button>
+                <span className="tabular-nums text-[12px]" style={{ color: "var(--text-muted)" }}>
+                  {Math.round(zoom * 100)}%
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setZoom((z) => Math.min(3, Number((z + 0.25).toFixed(2))))}
+                  className="flex h-8 w-8 items-center justify-center rounded-md"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  <ZoomIn size={14} strokeWidth={1.5} />
+                </button>
+              </div>
+            </>
+          ) : null}
+        </div>
+
+        <div className="flex items-center gap-2">
+          {ANNOTATION_COLORS.slice(0, 4).map((swatch) => (
+            <button
+              key={swatch}
+              type="button"
+              onClick={() => setColor(swatch)}
+              aria-label={`Ink color ${swatch}`}
+              className="flex h-6 w-6 items-center justify-center rounded-full border"
+              style={{ borderColor: color === swatch ? "var(--text-primary)" : "var(--border-subtle)" }}
+            >
+              <span className="h-3.5 w-3.5 rounded-full" style={{ backgroundColor: swatch }} />
+            </button>
+          ))}
+          <button
+            type="button"
+            title="Undo last stroke on page"
+            onClick={() =>
+              setAnnotations((prev) => ({
+                ...prev,
+                [pageNumber]: (prev[pageNumber] ?? []).slice(0, -1),
+              }))
+            }
+            className="flex h-8 w-8 items-center justify-center rounded-md"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            <RotateCcw size={14} strokeWidth={1.5} />
+          </button>
+          <button
+            type="button"
+            title="Clear page annotations"
+            onClick={() => setAnnotations((prev) => ({ ...prev, [pageNumber]: [] }))}
+            className="flex h-8 w-8 items-center justify-center rounded-md"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            <Trash2 size={14} strokeWidth={1.5} />
+          </button>
+          <button
+            type="button"
+            disabled={!pdfBytes}
+            onClick={() => void handleExportAnnotated()}
+            className="flex h-8 items-center gap-1.5 rounded-md px-3 text-[12px] font-medium disabled:opacity-40"
+            style={{ backgroundColor: "var(--accent)", color: "#ffffff" }}
+          >
+            <Download size={14} strokeWidth={1.5} />
+            <span>Export PDF</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Viewer stage */}
+      <div className="flex flex-1 items-start justify-center overflow-auto p-6">
+        {error ? (
+          <div className="rounded-xl border px-5 py-4 text-[13px]" style={{ borderColor: "var(--status-danger)", color: "var(--status-danger)" }}>
+            {error}
+          </div>
+        ) : !pdfDoc ? (
+          <div
+            className="my-auto flex max-w-md flex-col items-center rounded-xl border px-8 py-12 text-center"
+            style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-subtle)" }}
+          >
+            <FolderOpen size={24} strokeWidth={1.5} style={{ color: "var(--text-muted)" }} />
+            <h2 className="mt-4 text-[15px] font-medium" style={{ color: "var(--text-primary)" }}>
+              Open a local PDF to annotate
+            </h2>
+            <p className="mt-1.5 text-[12px]" style={{ color: "var(--text-secondary)" }}>
+              Annotations stay on a normalized overlay layer and export to a fresh PDF copy via pdf-lib without modifying your original file
+            </p>
+            <button
+              type="button"
+              onClick={() => void openPdfFromDisk()}
+              className="mt-5 flex h-9 items-center gap-2 rounded-md px-4 text-[12px] font-medium"
+              style={{ backgroundColor: "var(--accent)", color: "#ffffff" }}
+            >
+              <FolderOpen size={14} strokeWidth={1.5} />
+              <span>Choose PDF</span>
+            </button>
+          </div>
+        ) : (
+          <div className="relative rounded-md border" style={{ borderColor: "var(--border-strong)" }}>
+            <canvas ref={pdfCanvasRef} className="block" />
+            <canvas
+              ref={annotCanvasRef}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
+              className="absolute inset-0 cursor-crosshair"
+              style={{ touchAction: "none" }}
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
