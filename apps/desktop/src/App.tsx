@@ -5,7 +5,6 @@ import { WorkspaceErrorBoundary } from "./components/WorkspaceErrorBoundary";
 import { HomePage } from "./pages/HomePage";
 import { WhiteboardPage } from "./pages/WhiteboardPage";
 import { PdfWorkspacePage } from "./pages/PdfWorkspacePage";
-import { NetworkDesignerPage } from "./pages/NetworkDesignerPage";
 import { PresentationPage } from "./pages/PresentationPage";
 import { RecordingsPage } from "./pages/RecordingsPage";
 import {
@@ -104,8 +103,6 @@ export function App(): React.ReactElement {
         );
       case "whiteboard":
         return <WhiteboardPage />;
-      case "network":
-        return <NetworkDesignerPage />;
       case "pdf":
         return <PdfWorkspacePage />;
       case "presentation":

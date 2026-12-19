@@ -2,7 +2,6 @@ import React from "react";
 import {
   FileText,
   FolderOpen,
-  Network,
   PenTool,
   Presentation,
   SquareMousePointer,
@@ -23,12 +22,6 @@ const STARTER_TEMPLATES = [
     name: "Blank whiteboard",
     category: "Whiteboard",
     description: "Start with an open drafting canvas and single page",
-  },
-  {
-    id: "office-lan",
-    name: "Office LAN topology",
-    category: "Network",
-    description: "Core router, switch stack, firewall, and subnet labels",
   },
   {
     id: "architecture-flow",
@@ -334,14 +327,10 @@ export function HomePage(): React.ReactElement {
           </button>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           {STARTER_TEMPLATES.map((tpl) => {
             const Icon =
-              tpl.category === "Network"
-                ? Network
-                : tpl.category === "Presentation"
-                  ? Presentation
-                  : PenTool;
+              tpl.category === "Presentation" ? Presentation : PenTool;
             return (
               <button
                 key={tpl.id}

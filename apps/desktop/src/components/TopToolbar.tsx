@@ -16,7 +16,6 @@ import {
 const ROUTE_TITLES: Record<NavRoute, string> = {
   home: "Home",
   whiteboard: "Whiteboard",
-  network: "Network designer",
   pdf: "PDF workspace",
   presentation: "Presentation",
   recordings: "Recordings",

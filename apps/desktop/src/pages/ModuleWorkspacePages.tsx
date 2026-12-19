@@ -107,13 +107,8 @@ export function AssetsTemplatesPage(): React.ReactElement {
   const packs = [
     {
       title: "Blank whiteboard",
-      detail: "Single drafting page ready for Excalidraw",
+      detail: "Single drafting page ready for drawing",
       action: () => newProject("Untitled Canvas"),
-    },
-    {
-      title: "Network topology templates",
-      detail: "Office LAN and DMZ & App Tier layouts",
-      action: () => setRoute("network"),
     },
     {
       title: "Local resources directory",
@@ -132,7 +127,7 @@ export function AssetsTemplatesPage(): React.ReactElement {
           Offline starter layouts and reusable diagram stencils
         </p>
       </div>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {packs.map((pack) => (
           <button
             key={pack.title}

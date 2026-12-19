@@ -5,7 +5,6 @@ import {
   Home,
   LayoutGrid,
   Moon,
-  Network,
   PenTool,
   Presentation,
   Settings,
@@ -35,7 +34,6 @@ const NAV_TABS: Array<{
 }> = [
   { id: "home", label: "Home", icon: Home },
   { id: "whiteboard", label: "Whiteboard", icon: PenTool },
-  { id: "network", label: "Network", icon: Network },
   { id: "pdf", label: "PDF", icon: FileText },
   { id: "presentation", label: "Present", icon: Presentation },
   { id: "recordings", label: "Record", icon: Video },
@@ -86,7 +84,6 @@ export function DesktopRibbonHeader(): React.ReactElement {
     View: [
       { label: "Home", onClick: () => setRoute("home") },
       { label: "Whiteboard", onClick: () => setRoute("whiteboard") },
-      { label: "Network designer", onClick: () => setRoute("network") },
       { label: "PDF workspace", onClick: () => setRoute("pdf") },
       { label: "Presentation mode", onClick: () => setRoute("presentation") },
       { label: "Recordings", onClick: () => setRoute("recordings"), dividerAfter: true },

@@ -4,7 +4,6 @@ import {
   FolderOpen,
   Home,
   LayoutGrid,
-  Network,
   PenTool,
   Presentation,
   Settings,
@@ -30,7 +29,6 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
   {
     label: "Tools",
     items: [
-      { id: "network", label: "Network designer", icon: Network },
       { id: "pdf", label: "PDF workspace", icon: FileText },
       { id: "presentation", label: "Presentation", icon: Presentation },
       { id: "recordings", label: "Recordings", icon: Video },

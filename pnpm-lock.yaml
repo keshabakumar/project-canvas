@@ -29,9 +29,6 @@ importers:
       '@project-canvas/media-engine':
         specifier: workspace:*
         version: link:../../packages/media-engine
-      '@project-canvas/network-toolkit':
-        specifier: workspace:*
-        version: link:../../packages/network-toolkit
       '@project-canvas/overlay':
         specifier: workspace:*
         version: link:../../packages/overlay
@@ -119,8 +116,6 @@ importers:
   packages/drawing-core: {}
 
   packages/media-engine: {}
-
-  packages/network-toolkit: {}
 
   packages/overlay:
     dependencies:

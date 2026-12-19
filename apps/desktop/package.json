@@ -16,7 +16,6 @@
   "dependencies": {
     "@project-canvas/drawing-core": "workspace:*",
     "@project-canvas/media-engine": "workspace:*",
-    "@project-canvas/network-toolkit": "workspace:*",
     "@project-canvas/overlay": "workspace:*",
     "@project-canvas/pdf-engine": "workspace:*",
     "@project-canvas/project-storage": "workspace:*",
