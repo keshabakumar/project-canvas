@@ -44,6 +44,7 @@ import {
 } from "lucide-react";
 import { recognizeShapeFromStroke } from "@project-canvas/drawing-core";
 import {
+  BOARD_COLOR_PRESETS,
   FILL_PALETTE,
   STROKE_PALETTE,
   WIDTH_OPTIONS,
@@ -58,6 +59,7 @@ import {
   getSelectionBounds,
   hitTestElement,
   hitTestResizeHandle,
+  isDarkHexColor,
   moveElement,
   resizeElementFromHandle,
   type Bounds,
@@ -116,6 +118,7 @@ export interface WhiteboardSceneData {
   appState?: Record<string, unknown>;
   files?: Record<string, unknown>;
   gridStyle?: GridStyle;
+  boardColor?: string;
   zoom?: number;
   offsetX?: number;
   offsetY?: number;
@@ -320,8 +323,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
   onSyncedToolStateChange,
 }: WhiteboardCanvasProps): React.ReactElement {
   const defaultStroke = theme === "dark" ? "#f1f3f5" : "#111827";
-  const canvasBg = theme === "dark" ? "#101114" : "#f7f8fa";
-  const gridColor = theme === "dark" ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.09)";
+  const defaultBoardBg = theme === "dark" ? "#101114" : "#f7f8fa";
 
   const [tool, setTool] = useState<CanvasTool>("pen");
   const [stroke, setStroke] = useState<string>(defaultStroke);
@@ -331,7 +333,19 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
   const [eraserSize, setEraserSize] = useState<number>(14);
   const [opacity, setOpacity] = useState<number>(1);
   const [gridStyle, setGridStyle] = useState<GridStyle>(initialData?.gridStyle ?? "dots");
+  const [boardColor, setBoardColor] = useState<string>(initialData?.boardColor ?? "");
+  const [boardPickerOpen, setBoardPickerOpen] = useState<boolean>(false);
   const [openPanel, setOpenPanel] = useState<"properties" | "layers" | null>(null);
+
+  const canvasBg = boardColor || defaultBoardBg;
+  const isBoardTransparent = canvasBg === "transparent";
+  const gridColor = isBoardTransparent
+    ? theme === "dark"
+      ? "rgba(255,255,255,0.12)"
+      : "rgba(15,23,42,0.14)"
+    : isDarkHexColor(canvasBg)
+      ? "rgba(255,255,255,0.09)"
+      : "rgba(15,23,42,0.1)";
   const [objectsOpen, setObjectsOpen] = useState<boolean>(false);
   const [storedObjects, setStoredObjects] = useState<ObjectLibraryItem[]>(() =>
     loadStoredObjects(),
@@ -383,6 +397,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const fgInputRef = useRef<HTMLInputElement | null>(null);
+  const boardInputRef = useRef<HTMLInputElement | null>(null);
   const bgInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
@@ -413,6 +428,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
   useEffect(() => {
     setElements(parseInitialElements(initialData));
     setGridStyle(initialData?.gridStyle ?? "dots");
+    setBoardColor(initialData?.boardColor ?? "");
     setZoom(initialData?.zoom ?? 1);
     setOffset({ x: initialData?.offsetX ?? 0, y: initialData?.offsetY ?? 0 });
     setUndoStack([]);
@@ -537,20 +553,28 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
   useEffect(() => () => clearHoldTimer(), [clearHoldTimer]);
 
   const schedulePersist = useCallback(
-    (nextElements: CanvasElement[], nextGrid: GridStyle, nextZoom: number, nextOffset: CanvasPoint) => {
+    (
+      nextElements: CanvasElement[],
+      nextGrid: GridStyle,
+      nextZoom: number,
+      nextOffset: CanvasPoint,
+      nextBoardColor?: string,
+    ) => {
       if (debounceRef.current !== null) window.clearTimeout(debounceRef.current);
+      const colorToSave = nextBoardColor !== undefined ? nextBoardColor : boardColor;
       debounceRef.current = window.setTimeout(() => {
         debounceRef.current = null;
         onSceneChangeRef.current?.({
           elements: nextElements as unknown as readonly Record<string, unknown>[],
           gridStyle: nextGrid,
+          boardColor: colorToSave || undefined,
           zoom: nextZoom,
           offsetX: nextOffset.x,
           offsetY: nextOffset.y,
         });
       }, 220);
     },
-    [],
+    [boardColor],
   );
 
   const commitElements = useCallback(
@@ -592,8 +616,12 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
 
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = canvasBg;
-    ctx.fillRect(0, 0, width, height);
+    if (isBoardTransparent) {
+      ctx.clearRect(0, 0, width, height);
+    } else {
+      ctx.fillStyle = canvasBg;
+      ctx.fillRect(0, 0, width, height);
+    }
 
     if (gridStyle !== "none") {
       const step = 28 * zoom;
@@ -1591,10 +1619,23 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
         type="color"
         aria-label="Foreground stroke color"
         className="hidden"
-        value={stroke}
+        value={stroke === "transparent" ? defaultStroke : stroke}
         onChange={(e) => {
           setStroke(e.target.value);
           if (selectedElement) updateElementById(selectedElement.id, { stroke: e.target.value });
+        }}
+      />
+      <input
+        ref={boardInputRef}
+        type="color"
+        aria-label="Custom board color"
+        className="hidden"
+        value={isBoardTransparent ? defaultBoardBg : canvasBg}
+        onChange={(e) => {
+          const val = e.target.value;
+          setBoardColor(val);
+          schedulePersist(elements, gridStyle, zoom, offset, val);
+          setBoardPickerOpen(false);
         }}
       />
       <input
@@ -1689,6 +1730,106 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                 {style}
               </button>
             ))}
+          </div>
+
+          {/* Board Background Color Picker */}
+          <div className="relative">
+            <button
+              type="button"
+              title="Board background color (incl. transparent)"
+              aria-label="Board color"
+              aria-expanded={boardPickerOpen}
+              onClick={() => setBoardPickerOpen((o) => !o)}
+              className="flex h-6 items-center gap-1 rounded border px-1.5 text-[10px] font-medium"
+              style={{
+                borderColor: boardPickerOpen ? "var(--accent)" : "var(--border-subtle)",
+                backgroundColor: "var(--bg-surface)",
+                color: "var(--text-secondary)",
+              }}
+            >
+              <span
+                className="h-3 w-3 rounded-sm border"
+                style={{
+                  borderColor: "var(--text-muted)",
+                  backgroundColor: isBoardTransparent ? "transparent" : canvasBg,
+                  backgroundImage: isBoardTransparent
+                    ? "linear-gradient(45deg, rgba(148,163,184,0.5) 25%, transparent 25%, transparent 75%, rgba(148,163,184,0.5) 75%), linear-gradient(45deg, rgba(148,163,184,0.5) 25%, transparent 25%, transparent 75%, rgba(148,163,184,0.5) 75%)"
+                    : undefined,
+                  backgroundSize: isBoardTransparent ? "6px 6px" : undefined,
+                  backgroundPosition: isBoardTransparent ? "0 0, 3px 3px" : undefined,
+                }}
+              />
+              <span>Board</span>
+            </button>
+
+            {boardPickerOpen ? (
+              <div
+                role="dialog"
+                aria-label="Board color picker"
+                className="absolute top-full right-0 z-50 mt-1 flex w-48 flex-col gap-2 rounded-xl border p-2.5 shadow-lg"
+                style={{
+                  backgroundColor: "var(--bg-sidebar)",
+                  borderColor: "var(--border-strong)",
+                }}
+              >
+                <div className="flex items-center justify-between text-[11px] font-medium" style={{ color: "var(--text-primary)" }}>
+                  <span>Board color</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBoardColor("");
+                      schedulePersist(elements, gridStyle, zoom, offset, "");
+                      setBoardPickerOpen(false);
+                    }}
+                    className="text-[10px]"
+                    style={{ color: "var(--accent-text)" }}
+                  >
+                    Default
+                  </button>
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {BOARD_COLOR_PRESETS.map((preset) => {
+                    const active = canvasBg === preset.value;
+                    const isTrans = preset.value === "transparent";
+                    return (
+                      <button
+                        key={preset.value}
+                        type="button"
+                        title={preset.label}
+                        aria-label={`Board ${preset.label}`}
+                        onClick={() => {
+                          setBoardColor(preset.value);
+                          schedulePersist(elements, gridStyle, zoom, offset, preset.value);
+                          setBoardPickerOpen(false);
+                        }}
+                        className="flex h-7 w-full items-center justify-center rounded-md border"
+                        style={{
+                          borderColor: active ? "var(--accent)" : "var(--border-subtle)",
+                          backgroundColor: isTrans ? "var(--bg-surface)" : preset.value,
+                          backgroundImage: isTrans
+                            ? "linear-gradient(45deg, rgba(148,163,184,0.45) 25%, transparent 25%, transparent 75%, rgba(148,163,184,0.45) 75%), linear-gradient(45deg, rgba(148,163,184,0.45) 25%, transparent 25%, transparent 75%, rgba(148,163,184,0.45) 75%)"
+                            : undefined,
+                          backgroundSize: isTrans ? "8px 8px" : undefined,
+                          backgroundPosition: isTrans ? "0 0, 4px 4px" : undefined,
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => boardInputRef.current?.click()}
+                  className="h-6 w-full rounded-md border text-[11px]"
+                  style={{
+                    borderColor: "var(--border-subtle)",
+                    backgroundColor: "var(--bg-surface)",
+                    color: "var(--text-primary)",
+                  }}
+                >
+                  Custom color…
+                </button>
+              </div>
+            ) : null}
           </div>
 
           <button
@@ -1978,8 +2119,23 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
           </div>
         </aside>
 
-        {/* Infinite canvas viewport */}
-        <div className="relative min-w-0 flex-1 overflow-hidden">
+        {/* Infinite canvas viewport (checkerboard behind canvas when board is transparent) */}
+        <div
+          className="relative min-w-0 flex-1 overflow-hidden"
+          style={
+            isBoardTransparent
+              ? {
+                  backgroundColor: theme === "dark" ? "#16181d" : "#ffffff",
+                  backgroundImage:
+                    theme === "dark"
+                      ? "linear-gradient(45deg, rgba(255,255,255,0.06) 25%, transparent 25%, transparent 75%, rgba(255,255,255,0.06) 75%), linear-gradient(45deg, rgba(255,255,255,0.06) 25%, transparent 25%, transparent 75%, rgba(255,255,255,0.06) 75%)"
+                      : "linear-gradient(45deg, rgba(15,23,42,0.08) 25%, transparent 25%, transparent 75%, rgba(15,23,42,0.08) 75%), linear-gradient(45deg, rgba(15,23,42,0.08) 25%, transparent 25%, transparent 75%, rgba(15,23,42,0.08) 75%)",
+                  backgroundSize: "16px 16px",
+                  backgroundPosition: "0 0, 8px 8px",
+                }
+              : undefined
+          }
+        >
           <canvas
             ref={canvasRef}
             onPointerDown={handlePointerDown}
@@ -2297,6 +2453,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                       <button
                         key={swatch}
                         type="button"
+                        title={swatch === "transparent" ? "Transparent stroke" : swatch}
                         onClick={() => {
                           setStroke(swatch);
                           if (selectedElement) updateElementById(selectedElement.id, { stroke: swatch });
@@ -2307,9 +2464,17 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                             (selectedElement?.stroke ?? stroke) === swatch
                               ? "var(--accent)"
                               : "var(--border-subtle)",
+                          backgroundColor: swatch === "transparent" ? "transparent" : undefined,
                         }}
                       >
-                        <span className="h-4 w-4 rounded-sm" style={{ backgroundColor: swatch }} />
+                        {swatch === "transparent" ? (
+                          <span
+                            className="h-px w-4 -rotate-45"
+                            style={{ backgroundColor: "var(--status-danger)" }}
+                          />
+                        ) : (
+                          <span className="h-4 w-4 rounded-sm" style={{ backgroundColor: swatch }} />
+                        )}
                       </button>
                     ))}
                   </div>
@@ -2388,7 +2553,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                   </div>
                   <input
                     type="range"
-                    min={0.1}
+                    min={0}
                     max={1}
                     step={0.05}
                     value={selectedElement?.opacity ?? opacity}
@@ -3275,7 +3440,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                 </div>
                 <input
                   type="range"
-                  min={0.1}
+                  min={0}
                   max={1}
                   step={0.05}
                   value={opacity}
@@ -3298,6 +3463,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                     <button
                       key={swatch}
                       type="button"
+                      title={swatch === "transparent" ? "Transparent stroke" : swatch}
                       onClick={() => {
                         setStroke(swatch);
                         if (selectedElement) updateElementById(selectedElement.id, { stroke: swatch });
@@ -3305,9 +3471,17 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                       className="flex h-6 w-6 items-center justify-center rounded-md border"
                       style={{
                         borderColor: stroke === swatch ? "var(--accent)" : "var(--border-subtle)",
+                        backgroundColor: swatch === "transparent" ? "transparent" : undefined,
                       }}
                     >
-                      <span className="h-4 w-4 rounded-sm" style={{ backgroundColor: swatch }} />
+                      {swatch === "transparent" ? (
+                        <span
+                          className="h-px w-4 -rotate-45"
+                          style={{ backgroundColor: "var(--status-danger)" }}
+                        />
+                      ) : (
+                        <span className="h-4 w-4 rounded-sm" style={{ backgroundColor: swatch }} />
+                      )}
                     </button>
                   ))}
                   <button

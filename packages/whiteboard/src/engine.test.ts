@@ -7,6 +7,7 @@ import {
   getElementBounds,
   getSelectionBounds,
   hitTestElement,
+  isDarkHexColor,
   moveElement,
   resizeElementFromHandle,
   type CanvasElement,
@@ -99,5 +100,13 @@ describe("custom whiteboard engine", () => {
     const svg = exportSceneToSvg([sampleRect, diamond], "#111214");
     expect(svg).toContain("<polygon ");
     expect(svg).toContain("#3b82f6");
+  });
+
+  it("omits SVG background rect when board color is transparent and detects dark hex colors", () => {
+    const svg = exportSceneToSvg([sampleRect], "transparent");
+    expect(svg.match(/<rect /g)?.length).toBe(1);
+    expect(svg).not.toContain(`x="60" y="40"`);
+    expect(isDarkHexColor("#101114")).toBe(true);
+    expect(isDarkHexColor("#f7f8fa")).toBe(false);
   });
 });

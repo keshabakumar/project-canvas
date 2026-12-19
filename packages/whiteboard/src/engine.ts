@@ -61,6 +61,7 @@ export interface CanvasElement {
 export interface CanvasScene {
   elements: CanvasElement[];
   gridStyle?: GridStyle;
+  boardColor?: string;
   zoom?: number;
   offsetX?: number;
   offsetY?: number;
@@ -73,7 +74,19 @@ export interface Bounds {
   height: number;
 }
 
+export const BOARD_COLOR_PRESETS = [
+  { value: "transparent", label: "Transparent" },
+  { value: "#101114", label: "Graphite" },
+  { value: "#1e293b", label: "Slate" },
+  { value: "#1b3a2d", label: "Chalkboard" },
+  { value: "#0f2942", label: "Blueprint" },
+  { value: "#f7f8fa", label: "White" },
+  { value: "#fbf6e9", label: "Cream" },
+  { value: "#e2e8f0", label: "Cool Gray" },
+] as const;
+
 export const STROKE_PALETTE = [
+  "transparent",
   "#f1f3f5",
   "#111827",
   "#3b82f6",
@@ -81,6 +94,16 @@ export const STROKE_PALETTE = [
   "#f59e0b",
   "#ef4444",
 ] as const;
+
+export function isDarkHexColor(color: string): boolean {
+  const match = /^#([0-9a-f]{6})$/i.exec(color.trim());
+  if (!match) return true;
+  const hex = match[1]!;
+  const r = parseInt(hex.slice(0, 2), 16);
+  const g = parseInt(hex.slice(2, 4), 16);
+  const b = parseInt(hex.slice(4, 6), 16);
+  return 0.299 * r + 0.587 * g + 0.114 * b < 140;
+}
 
 export const FILL_PALETTE = [
   "transparent",
@@ -377,8 +400,12 @@ export function exportSceneToSvg(
   backgroundColor: string,
 ): string {
   const visible = elements.filter((el) => el.visible !== false);
+  const bgRect =
+    backgroundColor && backgroundColor !== "transparent"
+      ? `  <rect width="100%" height="100%" fill="${escapeXml(backgroundColor)}" />\n`
+      : "";
   if (visible.length === 0) {
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600"><rect width="800" height="600" fill="${escapeXml(backgroundColor)}" /></svg>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600">${bgRect ? `\n${bgRect}` : ""}</svg>`;
   }
 
   let minX = Infinity;
@@ -454,7 +481,9 @@ export function exportSceneToSvg(
 
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${vw}" height="${vh}" viewBox="${vx} ${vy} ${vw} ${vh}">`,
-    `  <rect x="${vx}" y="${vy}" width="${vw}" height="${vh}" fill="${escapeXml(backgroundColor)}" />`,
+    ...(backgroundColor && backgroundColor !== "transparent"
+      ? [`  <rect x="${vx}" y="${vy}" width="${vw}" height="${vh}" fill="${escapeXml(backgroundColor)}" />`]
+      : []),
     `  ${body}`,
     `</svg>`,
   ].join("\n");
