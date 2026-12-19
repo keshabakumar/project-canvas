@@ -83,35 +83,36 @@ export interface WhiteboardCanvasProps {
 interface ToolDef {
   id: CanvasTool;
   label: string;
+  shortLabel: string;
   shortcut: string;
   icon: React.ComponentType<{ size?: number; strokeWidth?: number }>;
 }
 
 const TOOL_GROUPS: ToolDef[][] = [
   [
-    { id: "select", label: "Move / Transform", shortcut: "V", icon: MousePointer2 },
-    { id: "marquee", label: "Marquee Select", shortcut: "M", icon: BoxSelect },
-    { id: "pan", label: "Hand Pan", shortcut: "H", icon: Hand },
-    { id: "zoom", label: "Zoom (Alt: Out)", shortcut: "Z", icon: Search },
-    { id: "eyedropper", label: "Eyedropper", shortcut: "I", icon: Pipette },
+    { id: "select", label: "Move / Transform", shortLabel: "Move", shortcut: "V", icon: MousePointer2 },
+    { id: "marquee", label: "Marquee Select", shortLabel: "Marquee", shortcut: "M", icon: BoxSelect },
+    { id: "pan", label: "Hand Pan", shortLabel: "Pan", shortcut: "H", icon: Hand },
+    { id: "zoom", label: "Zoom (Alt: Out)", shortLabel: "Zoom", shortcut: "Z", icon: Search },
+    { id: "eyedropper", label: "Eyedropper", shortLabel: "Pick", shortcut: "I", icon: Pipette },
   ],
   [
-    { id: "pen", label: "Brush / Pen", shortcut: "B", icon: Brush },
-    { id: "marker", label: "Marker", shortcut: "K", icon: Highlighter },
-    { id: "eraser", label: "Eraser", shortcut: "E", icon: Eraser },
+    { id: "pen", label: "Brush / Pen", shortLabel: "Brush", shortcut: "B", icon: Brush },
+    { id: "marker", label: "Marker", shortLabel: "Marker", shortcut: "K", icon: Highlighter },
+    { id: "eraser", label: "Eraser", shortLabel: "Eraser", shortcut: "E", icon: Eraser },
   ],
   [
-    { id: "line", label: "Line", shortcut: "L", icon: Minus },
-    { id: "arrow", label: "Arrow", shortcut: "A", icon: MoveUpRight },
-    { id: "rect", label: "Rectangle", shortcut: "R", icon: Square },
-    { id: "round-rect", label: "Rounded Rect", shortcut: "U", icon: Square },
-    { id: "ellipse", label: "Ellipse", shortcut: "O", icon: Circle },
-    { id: "diamond", label: "Diamond", shortcut: "N", icon: Diamond },
+    { id: "line", label: "Line", shortLabel: "Line", shortcut: "L", icon: Minus },
+    { id: "arrow", label: "Arrow", shortLabel: "Arrow", shortcut: "A", icon: MoveUpRight },
+    { id: "rect", label: "Rectangle", shortLabel: "Rect", shortcut: "R", icon: Square },
+    { id: "round-rect", label: "Rounded Rect", shortLabel: "Round", shortcut: "U", icon: Square },
+    { id: "ellipse", label: "Ellipse", shortLabel: "Ellipse", shortcut: "O", icon: Circle },
+    { id: "diamond", label: "Diamond", shortLabel: "Diamond", shortcut: "N", icon: Diamond },
   ],
   [
-    { id: "text", label: "Type Tool", shortcut: "T", icon: Type },
-    { id: "sticky", label: "Sticky Note", shortcut: "S", icon: StickyNote },
-    { id: "image", label: "Place Image", shortcut: "G", icon: ImagePlus },
+    { id: "text", label: "Type Tool", shortLabel: "Text", shortcut: "T", icon: Type },
+    { id: "sticky", label: "Sticky Note", shortLabel: "Note", shortcut: "S", icon: StickyNote },
+    { id: "image", label: "Place Image", shortLabel: "Image", shortcut: "G", icon: ImagePlus },
   ],
 ];
 
@@ -1223,7 +1224,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
           aria-label="Drawing tools"
           className="flex shrink-0 flex-col items-center justify-between border-r py-2"
           style={{
-            width: doubleCol ? 82 : 46,
+            width: doubleCol ? 116 : 64,
             backgroundColor: "var(--bg-sidebar)",
             borderColor: "var(--border-subtle)",
           }}
@@ -1269,7 +1270,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                         title={`${item.label} (${item.shortcut})`}
                         aria-label={item.label}
                         onClick={() => selectTool(item.id)}
-                        className="relative flex h-8 w-8 items-center justify-center rounded-md transition-colors"
+                        className="relative flex h-11 w-full flex-col items-center justify-center gap-0.5 rounded-md px-0.5 transition-colors"
                         style={{
                           backgroundColor: active ? "var(--accent-soft)" : "transparent",
                           color: active ? "var(--accent-text)" : "var(--text-secondary)",
@@ -1280,12 +1281,12 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                           size={15}
                           strokeWidth={item.id === "round-rect" ? 2.1 : 1.5}
                         />
-                        {item.id === "round-rect" ? (
-                          <span
-                            className="pointer-events-none absolute right-0.5 bottom-0.5 h-1 w-1 rounded-full"
-                            style={{ backgroundColor: "currentColor" }}
-                          />
-                        ) : null}
+                        <span
+                          className="w-full truncate text-center leading-none"
+                          style={{ fontSize: 10 }}
+                        >
+                          {item.shortLabel}
+                        </span>
                       </button>
                     );
                   })}
