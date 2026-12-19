@@ -312,7 +312,7 @@ export function HomePage(): React.ReactElement {
               No recordings stored
             </p>
             <p className="mt-1 text-[12px]" style={{ color: "var(--text-muted)" }}>
-              Screen and microphone capture arrives in Milestone 8
+              Record screen or microphone from the Record tab
             </p>
           </div>
         </section>
