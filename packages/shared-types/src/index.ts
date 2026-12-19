@@ -177,6 +177,21 @@ export const OpenProjectResultSchema = z.object({
 });
 export type OpenProjectResult = z.infer<typeof OpenProjectResultSchema>;
 
+export const RecoverySnapshotSummarySchema = z.object({
+  projectId: z.string().min(1),
+  projectName: z.string().min(1),
+  originalPath: z.string().nullable(),
+  savedAt: z.string(),
+  pageCount: z.number().int().min(1),
+});
+export type RecoverySnapshotSummary = z.infer<typeof RecoverySnapshotSummarySchema>;
+
+export const SaveAutosaveRequestSchema = z.object({
+  originalPath: z.string().nullable().optional(),
+  document: ProjectDocumentSchema,
+});
+export type SaveAutosaveRequest = z.infer<typeof SaveAutosaveRequestSchema>;
+
 export const IPC_CHANNELS = {
   overlayActivate: "overlay:activate",
   overlayDeactivate: "overlay:deactivate",
@@ -191,6 +206,10 @@ export const IPC_CHANNELS = {
   projectSave: "project:save",
   projectGetRecent: "project:get-recent",
   projectPickPdf: "project:pick-pdf",
+  projectSaveAutosave: "project:save-autosave",
+  projectListRecoverable: "project:list-recoverable",
+  projectRestoreRecovery: "project:restore-recovery",
+  projectDiscardRecovery: "project:discard-recovery",
   systemGetDisplays: "system:get-displays",
   systemGetAppInfo: "system:get-app-info",
   themeSet: "theme:set",
@@ -215,6 +234,10 @@ export interface DesktopAPI {
     save(request: SaveProjectRequest): Promise<SaveProjectResult>;
     getRecent(): Promise<ProjectSummary[]>;
     pickPdf(): Promise<string | null>;
+    saveAutosave(request: SaveAutosaveRequest): Promise<void>;
+    listRecoverable(): Promise<RecoverySnapshotSummary[]>;
+    restoreRecovery(projectId: string): Promise<OpenProjectResult>;
+    discardRecovery(projectId: string): Promise<void>;
   };
   system: {
     getDisplays(): Promise<DisplayInfo[]>;

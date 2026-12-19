@@ -11,6 +11,34 @@ export async function refreshRecentProjects(): Promise<void> {
   }
 }
 
+export async function refreshRecoverableSnapshots(): Promise<void> {
+  if (!window.desktopAPI) return;
+  try {
+    const snapshots = await window.desktopAPI.project.listRecoverable();
+    useAppStore.getState().setRecoverableSnapshots(snapshots);
+  } catch (err) {
+    console.error("Failed to load recovery snapshots", err);
+  }
+}
+
+export async function restoreRecoverySnapshot(projectId: string): Promise<void> {
+  const store = useAppStore.getState();
+  if (!window.desktopAPI) return;
+  const result = await window.desktopAPI.project.restoreRecovery(projectId);
+  if (!result.canceled && result.document) {
+    store.loadProject(result.document, result.filePath);
+    useAppStore.setState({ isDirty: true, autosaveStatus: "saved" });
+    await refreshRecoverableSnapshots();
+    store.setStatusMessage(`Recovered "${result.document.manifest.name}"`);
+  }
+}
+
+export async function discardRecoverySnapshot(projectId: string): Promise<void> {
+  if (!window.desktopAPI) return;
+  await window.desktopAPI.project.discardRecovery(projectId);
+  await refreshRecoverableSnapshots();
+}
+
 export async function saveActiveProject(): Promise<void> {
   const store = useAppStore.getState();
   if (window.desktopAPI) {
@@ -22,6 +50,7 @@ export async function saveActiveProject(): Promise<void> {
       if (!result.canceled && result.filePath) {
         store.markSaved(result.filePath);
         await refreshRecentProjects();
+        await refreshRecoverableSnapshots();
       }
     } catch (err) {
       store.setStatusMessage(

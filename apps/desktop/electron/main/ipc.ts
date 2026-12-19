@@ -13,6 +13,7 @@ import { z } from "zod";
 import {
   IPC_CHANNELS,
   MAX_IPC_PAYLOAD_BYTES,
+  SaveAutosaveRequestSchema,
   SaveProjectRequestSchema,
   ThemeModeSchema,
   type AppInfo,
@@ -23,36 +24,26 @@ import {
 } from "@project-canvas/shared-types";
 import {
   PROJECT_FILE_EXTENSION,
-  parseProject,
-  serializeProject,
+  readProjectArchive,
+  writeProjectArchive,
 } from "@project-canvas/project-storage";
 import type { OverlayManager } from "./overlay-manager";
+import type { MetadataDatabase } from "./metadata-db";
+import type { AutosaveManager } from "./autosave-manager";
 
-const RECENT_PROJECTS_FILE = "recent-projects.json";
-const MAX_RECENT_PROJECTS = 12;
+const LEGACY_RECENT_PROJECTS_FILE = "recent-projects.json";
 
-function getRecentStorePath(): string {
-  return path.join(app.getPath("userData"), RECENT_PROJECTS_FILE);
-}
-
-async function readRecentProjects(): Promise<ProjectSummary[]> {
+async function migrateLegacyRecentProjects(db: MetadataDatabase): Promise<void> {
   try {
-    const raw = await fs.readFile(getRecentStorePath(), "utf8");
+    const legacyPath = path.join(app.getPath("userData"), LEGACY_RECENT_PROJECTS_FILE);
+    const raw = await fs.readFile(legacyPath, "utf8");
     const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as ProjectSummary[]) : [];
+    if (Array.isArray(parsed)) {
+      db.importLegacyRecentProjects(parsed as ProjectSummary[]);
+    }
   } catch {
-    return [];
+    // No legacy file to migrate
   }
-}
-
-async function upsertRecentProject(entry: ProjectSummary): Promise<void> {
-  const existing = await readRecentProjects();
-  const next = [entry, ...existing.filter((item) => item.filePath !== entry.filePath)].slice(
-    0,
-    MAX_RECENT_PROJECTS,
-  );
-  await fs.mkdir(path.dirname(getRecentStorePath()), { recursive: true });
-  await fs.writeFile(getRecentStorePath(), JSON.stringify(next, null, 2), "utf8");
 }
 
 function getAllDisplaysInfo(): DisplayInfo[] {
@@ -67,21 +58,25 @@ function getAllDisplaysInfo(): DisplayInfo[] {
   }));
 }
 
-async function writeAtomicFile(filePath: string, content: string): Promise<void> {
+async function writeAtomicBytes(filePath: string, content: Uint8Array): Promise<void> {
   const tempPath = `${filePath}.tmp-${process.pid}-${Date.now()}`;
-  await fs.writeFile(tempPath, content, "utf8");
+  await fs.writeFile(tempPath, content);
   await fs.rename(tempPath, filePath);
 }
 
 export function registerIpcHandlers(
   getMainWindow: () => BrowserWindow | null,
   overlayManager: OverlayManager,
+  metadataDb: MetadataDatabase,
+  autosaveManager: AutosaveManager,
 ): void {
+  void migrateLegacyRecentProjects(metadataDb);
+
   const optionalDisplayIdSchema = z.number().int().optional();
   const optionalPathSchema = z.string().min(1).max(2048).optional();
+  const projectIdSchema = z.string().min(1).max(120);
   const booleanSchema = z.boolean();
 
-  // Forward overlay state changes to main window as well
   overlayManager.onStateChanged((state) => {
     const main = getMainWindow();
     if (main && !main.isDestroyed()) {
@@ -90,8 +85,7 @@ export function registerIpcHandlers(
   });
 
   ipcMain.handle(IPC_CHANNELS.overlayActivate, (_event, displayId: unknown) => {
-    const parsedId = optionalDisplayIdSchema.parse(displayId);
-    return overlayManager.activate(parsedId);
+    return overlayManager.activate(optionalDisplayIdSchema.parse(displayId));
   });
 
   ipcMain.handle(IPC_CHANNELS.overlayDeactivate, () => {
@@ -129,8 +123,7 @@ export function registerIpcHandlers(
         height: Math.min(target.bounds.height, 1080),
       },
     });
-    const matched =
-      sources.find((s) => s.display_id === String(target.id)) ?? sources[0];
+    const matched = sources.find((s) => s.display_id === String(target.id)) ?? sources[0];
     if (!matched || matched.thumbnail.isEmpty()) {
       return null;
     }
@@ -147,9 +140,7 @@ export function registerIpcHandlers(
         const dialogOpts: Electron.OpenDialogOptions = {
           title: "Open Project Canvas file",
           properties: ["openFile"],
-          filters: [
-            { name: "Project Canvas", extensions: ["pcanvas", "json"] },
-          ],
+          filters: [{ name: "Project Canvas", extensions: ["pcanvas", "json"] }],
         };
         const result = win
           ? await dialog.showOpenDialog(win, dialogOpts)
@@ -165,19 +156,13 @@ export function registerIpcHandlers(
         throw new Error("Unsupported project file extension.");
       }
 
-      const raw = await fs.readFile(targetPath, "utf8");
-      if (Buffer.byteLength(raw, "utf8") > MAX_IPC_PAYLOAD_BYTES) {
+      const rawBytes = await fs.readFile(targetPath);
+      if (rawBytes.byteLength > MAX_IPC_PAYLOAD_BYTES) {
         throw new Error("Project file exceeds maximum allowed size.");
       }
 
-      const document = parseProject(raw);
-      await upsertRecentProject({
-        id: document.manifest.id,
-        name: document.manifest.name,
-        filePath: targetPath,
-        updatedAt: document.manifest.updatedAt,
-        pageCount: document.pages.length,
-      });
+      const document = readProjectArchive(new Uint8Array(rawBytes));
+      metadataDb.upsertProject(document, targetPath);
 
       return { canceled: false, filePath: targetPath, document };
     },
@@ -187,9 +172,9 @@ export function registerIpcHandlers(
     IPC_CHANNELS.projectSave,
     async (_event, rawRequest: unknown): Promise<SaveProjectResult> => {
       const request = SaveProjectRequestSchema.parse(rawRequest);
-      const serialized = serializeProject(request.document);
-      if (Buffer.byteLength(serialized, "utf8") > MAX_IPC_PAYLOAD_BYTES) {
-        throw new Error("Project payload exceeds maximum IPC size limit.");
+      const archiveBytes = writeProjectArchive(request.document);
+      if (archiveBytes.byteLength > MAX_IPC_PAYLOAD_BYTES) {
+        throw new Error("Project archive exceeds maximum IPC size limit.");
       }
 
       let targetPath = request.filePath;
@@ -209,21 +194,45 @@ export function registerIpcHandlers(
         targetPath = result.filePath;
       }
 
-      await writeAtomicFile(targetPath, serialized);
-      await upsertRecentProject({
-        id: request.document.manifest.id,
-        name: request.document.manifest.name,
-        filePath: targetPath,
-        updatedAt: new Date().toISOString(),
-        pageCount: request.document.pages.length,
-      });
+      await writeAtomicBytes(targetPath, archiveBytes);
+      metadataDb.upsertProject(request.document, targetPath);
+      await autosaveManager.deleteSnapshot(request.document.manifest.id);
 
       return { canceled: false, filePath: targetPath };
     },
   );
 
-  ipcMain.handle(IPC_CHANNELS.projectGetRecent, async () => {
-    return readRecentProjects();
+  ipcMain.handle(IPC_CHANNELS.projectGetRecent, () => {
+    return metadataDb.getRecentProjects(12);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.projectSaveAutosave, async (_event, rawRequest: unknown) => {
+    const request = SaveAutosaveRequestSchema.parse(rawRequest);
+    await autosaveManager.writeSnapshot(request.document, request.originalPath ?? null);
+  });
+
+  ipcMain.handle(IPC_CHANNELS.projectListRecoverable, async () => {
+    return autosaveManager.listSnapshots();
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.projectRestoreRecovery,
+    async (_event, rawProjectId: unknown): Promise<OpenProjectResult> => {
+      const projectId = projectIdSchema.parse(rawProjectId);
+      const restored = await autosaveManager.readSnapshot(projectId);
+      if (!restored) {
+        return { canceled: true, filePath: null, document: null };
+      }
+      return {
+        canceled: false,
+        filePath: restored.originalPath,
+        document: restored.document,
+      };
+    },
+  );
+
+  ipcMain.handle(IPC_CHANNELS.projectDiscardRecovery, async (_event, rawProjectId: unknown) => {
+    await autosaveManager.deleteSnapshot(projectIdSchema.parse(rawProjectId));
   });
 
   ipcMain.handle(IPC_CHANNELS.projectPickPdf, async () => {
@@ -257,6 +266,8 @@ export function registerIpcHandlers(
   });
 
   ipcMain.handle(IPC_CHANNELS.themeSet, (_event, mode: unknown) => {
-    nativeTheme.themeSource = ThemeModeSchema.parse(mode);
+    const valid = ThemeModeSchema.parse(mode);
+    nativeTheme.themeSource = valid;
+    metadataDb.setSetting("theme", valid);
   });
 }

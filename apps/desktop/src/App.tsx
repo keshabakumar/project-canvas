@@ -15,7 +15,11 @@ import {
   SettingsPage,
 } from "./pages/ModuleWorkspacePages";
 import { useAppStore } from "./stores/useAppStore";
-import { refreshRecentProjects, saveActiveProject } from "./lib/project-actions";
+import {
+  refreshRecentProjects,
+  refreshRecoverableSnapshots,
+  saveActiveProject,
+} from "./lib/project-actions";
 
 export function App(): React.ReactElement {
   const activeRoute = useAppStore((s) => s.activeRoute);
@@ -23,6 +27,10 @@ export function App(): React.ReactElement {
   const setOverlayState = useAppStore((s) => s.setOverlayState);
   const setDisplays = useAppStore((s) => s.setDisplays);
   const setAppInfo = useAppStore((s) => s.setAppInfo);
+  const project = useAppStore((s) => s.project);
+  const projectFilePath = useAppStore((s) => s.projectFilePath);
+  const isDirty = useAppStore((s) => s.isDirty);
+  const setAutosaveStatus = useAppStore((s) => s.setAutosaveStatus);
   const statusMessage = useAppStore((s) => s.statusMessage);
   const setStatusMessage = useAppStore((s) => s.setStatusMessage);
 
@@ -38,6 +46,7 @@ export function App(): React.ReactElement {
     void window.desktopAPI.system.getAppInfo().then(setAppInfo).catch(() => {});
     void window.desktopAPI.overlay.getState().then(setOverlayState).catch(() => {});
     void refreshRecentProjects();
+    void refreshRecoverableSnapshots();
 
     const unsubscribe = window.desktopAPI.overlay.onStateChanged((state) => {
       setOverlayState(state);
@@ -57,6 +66,28 @@ export function App(): React.ReactElement {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
+
+  useEffect(() => {
+    if (!window.desktopAPI || !isDirty) return;
+
+    const timer = window.setTimeout(() => {
+      setAutosaveStatus("saving");
+      void window.desktopAPI?.project
+        .saveAutosave({
+          originalPath: projectFilePath,
+          document: project,
+        })
+        .then(() => {
+          setAutosaveStatus("saved");
+          void refreshRecoverableSnapshots();
+        })
+        .catch(() => {
+          setAutosaveStatus("idle");
+        });
+    }, 2500);
+
+    return () => window.clearTimeout(timer);
+  }, [isDirty, project, projectFilePath, setAutosaveStatus]);
 
   useEffect(() => {
     if (!statusMessage) return;

@@ -41,6 +41,12 @@ const desktopAPI: DesktopAPI = {
     save: (request) => ipcRenderer.invoke(IPC_CHANNELS.projectSave, request),
     getRecent: () => ipcRenderer.invoke(IPC_CHANNELS.projectGetRecent),
     pickPdf: () => ipcRenderer.invoke(IPC_CHANNELS.projectPickPdf),
+    saveAutosave: (request) => ipcRenderer.invoke(IPC_CHANNELS.projectSaveAutosave, request),
+    listRecoverable: () => ipcRenderer.invoke(IPC_CHANNELS.projectListRecoverable),
+    restoreRecovery: (projectId) =>
+      ipcRenderer.invoke(IPC_CHANNELS.projectRestoreRecovery, projectId),
+    discardRecovery: (projectId) =>
+      ipcRenderer.invoke(IPC_CHANNELS.projectDiscardRecovery, projectId),
   },
   system: {
     getDisplays: () => ipcRenderer.invoke(IPC_CHANNELS.systemGetDisplays),

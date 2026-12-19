@@ -1,5 +1,5 @@
-import React from "react";
-import { Plus } from "lucide-react";
+import React, { useState } from "react";
+import { Plus, X } from "lucide-react";
 import { WhiteboardCanvas, type WhiteboardSceneData } from "@project-canvas/whiteboard";
 import { useAppStore } from "../stores/useAppStore";
 
@@ -7,9 +7,16 @@ export function WhiteboardPage(): React.ReactElement {
   const theme = useAppStore((s) => s.theme);
   const project = useAppStore((s) => s.project);
   const activePageId = useAppStore((s) => s.activePageId);
+  const isDirty = useAppStore((s) => s.isDirty);
+  const autosaveStatus = useAppStore((s) => s.autosaveStatus);
   const setActivePage = useAppStore((s) => s.setActivePage);
   const addPage = useAppStore((s) => s.addPage);
+  const renamePage = useAppStore((s) => s.renamePage);
+  const deletePage = useAppStore((s) => s.deletePage);
   const updateActivePageScene = useAppStore((s) => s.updateActivePageScene);
+
+  const [editingPageId, setEditingPageId] = useState<string | null>(null);
+  const [draftName, setDraftName] = useState("");
 
   const activePage =
     project.pages.find((page) => page.id === activePageId) ?? project.pages[0];
@@ -21,9 +28,29 @@ export function WhiteboardPage(): React.ReactElement {
     [updateActivePageScene],
   );
 
+  const commitRename = () => {
+    if (editingPageId && draftName.trim()) {
+      renamePage(editingPageId, draftName);
+    }
+    setEditingPageId(null);
+  };
+
   if (!activePage) {
-    return <div className="p-6 text-[13px]" style={{ color: "var(--text-muted)" }}>No page loaded.</div>;
+    return (
+      <div className="p-6 text-[13px]" style={{ color: "var(--text-muted)" }}>
+        No page loaded.
+      </div>
+    );
   }
+
+  const statusLabel =
+    autosaveStatus === "saving"
+      ? "Saving recovery…"
+      : autosaveStatus === "saved"
+        ? "Recovery saved"
+        : isDirty
+          ? "Unsaved changes"
+          : "Saved (.pcanvas)";
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -39,35 +66,84 @@ export function WhiteboardPage(): React.ReactElement {
 
       {/* Bottom page navigation bar */}
       <div
-        className="flex h-10 shrink-0 items-center justify-between border-t px-3"
+        className="flex h-10 shrink-0 items-center justify-between gap-4 border-t px-3"
         style={{
           backgroundColor: "var(--bg-sidebar)",
           borderColor: "var(--border-subtle)",
         }}
       >
-        <div className="flex items-center gap-1 overflow-x-auto">
+        <div className="flex min-w-0 items-center gap-1 overflow-x-auto">
           {project.pages.map((page) => {
             const isSelected = page.id === activePage.id;
+            const isEditing = editingPageId === page.id;
+
+            if (isEditing) {
+              return (
+                <input
+                  key={page.id}
+                  type="text"
+                  autoFocus
+                  value={draftName}
+                  onChange={(e) => setDraftName(e.target.value)}
+                  onBlur={commitRename}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") commitRename();
+                    if (e.key === "Escape") setEditingPageId(null);
+                  }}
+                  aria-label="Rename page"
+                  className="h-7 w-28 rounded-md border px-2 text-[12px] focus:outline-none"
+                  style={{
+                    backgroundColor: "var(--bg-surface)",
+                    borderColor: "var(--accent)",
+                    color: "var(--text-primary)",
+                  }}
+                />
+              );
+            }
+
             return (
-              <button
+              <div
                 key={page.id}
-                type="button"
-                onClick={() => setActivePage(page.id)}
-                className="flex h-7 items-center rounded-md px-3 text-[12px] transition-colors whitespace-nowrap"
+                className="group flex h-7 shrink-0 items-center rounded-md transition-colors"
                 style={{
                   backgroundColor: isSelected ? "var(--bg-active)" : "transparent",
-                  color: isSelected ? "var(--text-primary)" : "var(--text-secondary)",
-                  fontWeight: isSelected ? 500 : 400,
                 }}
               >
-                {page.name}
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setActivePage(page.id)}
+                  onDoubleClick={() => {
+                    setEditingPageId(page.id);
+                    setDraftName(page.name);
+                  }}
+                  title="Double-click to rename page"
+                  className="h-full px-2.5 text-[12px] whitespace-nowrap"
+                  style={{
+                    color: isSelected ? "var(--text-primary)" : "var(--text-secondary)",
+                    fontWeight: isSelected ? 500 : 400,
+                  }}
+                >
+                  {page.name}
+                </button>
+                {project.pages.length > 1 ? (
+                  <button
+                    type="button"
+                    onClick={() => deletePage(page.id)}
+                    title={`Delete ${page.name}`}
+                    aria-label={`Delete ${page.name}`}
+                    className="mr-1 flex h-5 w-5 items-center justify-center rounded opacity-60 hover:opacity-100"
+                    style={{ color: "var(--text-muted)" }}
+                  >
+                    <X size={12} strokeWidth={1.5} />
+                  </button>
+                ) : null}
+              </div>
             );
           })}
           <button
             type="button"
             onClick={addPage}
-            className="flex h-7 items-center gap-1 rounded-md px-2 text-[12px] transition-colors"
+            className="flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-[12px] transition-colors"
             style={{ color: "var(--text-muted)" }}
             title="Add new page"
           >
@@ -76,9 +152,14 @@ export function WhiteboardPage(): React.ReactElement {
           </button>
         </div>
 
-        <div className="flex items-center gap-3 text-[11px] tabular-nums" style={{ color: "var(--text-muted)" }}>
-          <span>{project.pages.length} {project.pages.length === 1 ? "page" : "pages"}</span>
-          <span>Offline local</span>
+        <div
+          className="flex shrink-0 items-center gap-3 text-[11px] tabular-nums"
+          style={{ color: "var(--text-muted)" }}
+        >
+          <span>{statusLabel}</span>
+          <span>
+            {project.pages.length} {project.pages.length === 1 ? "page" : "pages"}
+          </span>
         </div>
       </div>
     </div>

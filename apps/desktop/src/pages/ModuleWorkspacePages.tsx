@@ -360,6 +360,10 @@ export function SettingsPage(): React.ReactElement {
         <dl className="grid grid-cols-2 gap-y-2.5 text-[12px]">
           <dt style={{ color: "var(--text-muted)" }}>Mode</dt>
           <dd style={{ color: "var(--text-primary)" }}>Offline local-only</dd>
+          <dt style={{ color: "var(--text-muted)" }}>Project format</dt>
+          <dd style={{ color: "var(--text-primary)" }}>ZIP .pcanvas (schema v1)</dd>
+          <dt style={{ color: "var(--text-muted)" }}>Metadata index</dt>
+          <dd style={{ color: "var(--text-primary)" }}>SQLite (node:sqlite, WAL)</dd>
           <dt style={{ color: "var(--text-muted)" }}>Shell</dt>
           <dd style={{ color: "var(--text-primary)" }}>
             {appInfo ? `Electron ${appInfo.electronVersion}` : "Browser preview"}

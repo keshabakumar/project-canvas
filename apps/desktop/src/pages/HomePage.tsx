@@ -10,8 +10,10 @@ import {
 } from "lucide-react";
 import { useAppStore } from "../stores/useAppStore";
 import {
+  discardRecoverySnapshot,
   openProjectFile,
   pickPdfDocument,
+  restoreRecoverySnapshot,
   toggleScreenOverlay,
 } from "../lib/project-actions";
 
@@ -45,6 +47,7 @@ const STARTER_TEMPLATES = [
 export function HomePage(): React.ReactElement {
   const newProject = useAppStore((s) => s.newProject);
   const recentProjects = useAppStore((s) => s.recentProjects);
+  const recoverableSnapshots = useAppStore((s) => s.recoverableSnapshots);
   const setRoute = useAppStore((s) => s.setRoute);
   const displays = useAppStore((s) => s.displays);
 
@@ -68,6 +71,65 @@ export function HomePage(): React.ReactElement {
           <span className="keycap">Ctrl+Shift+A</span>
         </div>
       </div>
+
+      {/* Recovery banner if unsaved snapshots exist */}
+      {recoverableSnapshots.length > 0 ? (
+        <section
+          aria-label="Recovery snapshots"
+          className="rounded-xl border px-5 py-4"
+          style={{
+            backgroundColor: "var(--bg-surface)",
+            borderColor: "var(--border-strong)",
+          }}
+        >
+          <div className="mb-2 text-[12px] font-medium" style={{ color: "var(--text-primary)" }}>
+            Unsaved recovery snapshots available
+          </div>
+          <div className="flex flex-col gap-2">
+            {recoverableSnapshots.map((snap) => (
+              <div
+                key={snap.projectId}
+                className="flex flex-wrap items-center justify-between gap-3 text-[12px]"
+              >
+                <div style={{ color: "var(--text-secondary)" }}>
+                  <span className="font-medium" style={{ color: "var(--text-primary)" }}>
+                    {snap.projectName}
+                  </span>
+                  <span className="mx-2" style={{ color: "var(--text-muted)" }}>·</span>
+                  <span className="tabular-nums">
+                    {snap.pageCount} {snap.pageCount === 1 ? "page" : "pages"}
+                  </span>
+                  <span className="mx-2" style={{ color: "var(--text-muted)" }}>·</span>
+                  <span className="tabular-nums" style={{ color: "var(--text-muted)" }}>
+                    Autosaved {new Date(snap.savedAt).toLocaleString()}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void discardRecoverySnapshot(snap.projectId)}
+                    className="h-7 rounded-md border px-2.5 text-[12px]"
+                    style={{
+                      borderColor: "var(--border-subtle)",
+                      color: "var(--text-secondary)",
+                    }}
+                  >
+                    Discard
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void restoreRecoverySnapshot(snap.projectId)}
+                    className="h-7 rounded-md px-2.5 text-[12px] font-medium"
+                    style={{ backgroundColor: "var(--accent)", color: "#ffffff" }}
+                  >
+                    Restore
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
 
       {/* Primary actions */}
       <section aria-label="Quick actions" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">

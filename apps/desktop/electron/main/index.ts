@@ -3,6 +3,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { registerIpcHandlers } from "./ipc";
 import { OverlayManager } from "./overlay-manager";
+import { MetadataDatabase } from "./metadata-db";
+import { AutosaveManager } from "./autosave-manager";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const preloadPath = path.join(__dirname, "preload.cjs");
@@ -10,6 +12,7 @@ const rendererDistDir = path.resolve(__dirname, "../dist");
 
 let mainWindow: BrowserWindow | null = null;
 let overlayManager: OverlayManager | null = null;
+let metadataDb: MetadataDatabase | null = null;
 
 const isDev = Boolean(process.env.VITE_DEV_SERVER_URL);
 
@@ -112,7 +115,10 @@ if (!singleInstanceLock) {
       filePath: path.join(rendererDistDir, "overlay.html"),
     }));
 
-    registerIpcHandlers(() => mainWindow, overlayManager);
+    metadataDb = new MetadataDatabase(path.join(app.getPath("userData"), "project-canvas.sqlite"));
+    const autosaveManager = new AutosaveManager(path.join(app.getPath("userData"), "recovery"));
+
+    registerIpcHandlers(() => mainWindow, overlayManager, metadataDb, autosaveManager);
     registerShortcuts(overlayManager);
 
     mainWindow = createMainWindow();
@@ -127,6 +133,8 @@ if (!singleInstanceLock) {
   app.on("will-quit", () => {
     globalShortcut.unregisterAll();
     overlayManager?.destroy();
+    metadataDb?.close();
+    metadataDb = null;
   });
 
   app.on("window-all-closed", () => {

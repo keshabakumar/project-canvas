@@ -13,7 +13,7 @@ async function build() {
     format: "esm",
     target: "node22",
     outfile: path.join(root, "dist-electron/main.js"),
-    external: ["electron"],
+    external: ["electron", "node:sqlite"],
     sourcemap: true,
     banner: {
       js: 'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);',
