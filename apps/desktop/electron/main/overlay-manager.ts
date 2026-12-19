@@ -2,18 +2,21 @@ import { BrowserWindow, globalShortcut, screen } from "electron";
 import path from "node:path";
 import {
   IPC_CHANNELS,
+  resolveToolbarDockState,
   transitionOverlayState,
   type OverlayAction,
   type OverlayEvent,
   type OverlayState,
   type OverlayToolState,
+  type ToolbarDockState,
+  type ToolbarPopover,
 } from "@project-canvas/shared-types";
 import { createOverlayAdapter, type OverlayAdapter } from "../platform/overlay-adapter";
 
-// Sized generously so no button (including Cursor and Exit) is ever clipped on any DPI scale
-const TOOLBAR_WIDTH = 780;
-const TOOLBAR_HEIGHT = 64;
-const TOOLBAR_BOTTOM_MARGIN = 28;
+const TOOLBAR_THICKNESS = 42;
+const TOOLBAR_LENGTH_SINGLE = 468;
+const TOOLBAR_LENGTH_MULTI = 508;
+const TOOLBAR_EDGE_MARGIN = 14;
 
 export interface WindowTarget {
   devUrl?: string;
@@ -26,6 +29,11 @@ export class OverlayManager {
   private state: OverlayState = "inactive";
   private activeDisplayId: number | undefined;
   private escapeRegistered = false;
+  private toolbarDock: ToolbarDockState = { orientation: "horizontal", edge: "bottom" };
+  private toolbarPopover: ToolbarPopover = "none";
+  private toolbarBaseBounds: Electron.Rectangle | null = null;
+  private isResizingToolbarInternally = false;
+  private dragSettleTimer: ReturnType<typeof setTimeout> | null = null;
   private toolState: OverlayToolState = {
     tool: "pen",
     color: "#ef4444",
@@ -50,8 +58,12 @@ export class OverlayManager {
     return this.toolState;
   }
 
-  getActiveDisplayId(): number | undefined {
-    return this.activeDisplayId;
+  getActiveDisplayId(): number | null {
+    return this.activeDisplayId ?? screen.getPrimaryDisplay().id;
+  }
+
+  getToolbarDock(): ToolbarDockState {
+    return this.toolbarDock;
   }
 
   onStateChanged(listener: (state: OverlayState) => void): () => void {
@@ -84,6 +96,20 @@ export class OverlayManager {
     }
   }
 
+  private emitActiveDisplay(displayId: number): void {
+    for (const win of [this.overlayWindow, this.toolbarWindow]) {
+      if (win && !win.isDestroyed()) {
+        win.webContents.send(IPC_CHANNELS.overlayActiveDisplayChanged, displayId);
+      }
+    }
+  }
+
+  private emitToolbarDock(dock: ToolbarDockState): void {
+    if (this.toolbarWindow && !this.toolbarWindow.isDestroyed()) {
+      this.toolbarWindow.webContents.send(IPC_CHANNELS.overlayToolbarDockChanged, dock);
+    }
+  }
+
   private resolveTargetDisplay(displayId?: number) {
     const requested = displayId ?? this.activeDisplayId;
     const match =
@@ -95,9 +121,112 @@ export class OverlayManager {
     return resolved;
   }
 
+  private getToolbarBaseSize(workArea: Electron.Rectangle): { width: number; height: number } {
+    const hasMultiDisplay = screen.getAllDisplays().length > 1;
+    const targetLength = hasMultiDisplay ? TOOLBAR_LENGTH_MULTI : TOOLBAR_LENGTH_SINGLE;
+    if (this.toolbarDock.orientation === "vertical") {
+      return {
+        width: TOOLBAR_THICKNESS,
+        height: Math.min(targetLength, Math.max(260, workArea.height - 24)),
+      };
+    }
+    return {
+      width: Math.min(targetLength, Math.max(260, workArea.width - 24)),
+      height: TOOLBAR_THICKNESS,
+    };
+  }
+
+  private computeDockedBounds(
+    workArea: Electron.Rectangle,
+    dock: ToolbarDockState,
+    centerPoint?: { x: number; y: number },
+  ): Electron.Rectangle {
+    const size = this.getToolbarBaseSize(workArea);
+    if (dock.orientation === "vertical") {
+      const x =
+        dock.edge === "left"
+          ? workArea.x + TOOLBAR_EDGE_MARGIN
+          : workArea.x + workArea.width - size.width - TOOLBAR_EDGE_MARGIN;
+      const desiredCenterY = centerPoint ? centerPoint.y : workArea.y + workArea.height / 2;
+      const y = Math.max(
+        workArea.y + TOOLBAR_EDGE_MARGIN,
+        Math.min(
+          Math.round(desiredCenterY - size.height / 2),
+          workArea.y + workArea.height - size.height - TOOLBAR_EDGE_MARGIN,
+        ),
+      );
+      return { x: Math.round(x), y, width: size.width, height: size.height };
+    }
+
+    const y =
+      dock.edge === "top"
+        ? workArea.y + TOOLBAR_EDGE_MARGIN
+        : workArea.y + workArea.height - size.height - TOOLBAR_EDGE_MARGIN;
+    const desiredCenterX = centerPoint ? centerPoint.x : workArea.x + workArea.width / 2;
+    const x = Math.max(
+      workArea.x + TOOLBAR_EDGE_MARGIN,
+      Math.min(
+        Math.round(desiredCenterX - size.width / 2),
+        workArea.x + workArea.width - size.width - TOOLBAR_EDGE_MARGIN,
+      ),
+    );
+    return { x, y: Math.round(y), width: size.width, height: size.height };
+  }
+
+  private setToolbarBoundsInternal(win: BrowserWindow, bounds: Electron.Rectangle): void {
+    this.isResizingToolbarInternally = true;
+    win.setBounds(bounds);
+    setTimeout(() => {
+      this.isResizingToolbarInternally = false;
+    }, 60);
+  }
+
   private keepToolbarAboveOverlay(): void {
     if (this.toolbarWindow && !this.toolbarWindow.isDestroyed() && this.toolbarWindow.isVisible()) {
       this.adapter.raiseToolbar(this.toolbarWindow);
+    }
+  }
+
+  private handleToolbarDragged(): void {
+    const win = this.toolbarWindow;
+    if (!win || win.isDestroyed() || !win.isVisible() || this.isResizingToolbarInternally) {
+      return;
+    }
+
+    // If a popover was open when dragged, collapse back to base bounds first
+    if (this.toolbarPopover !== "none") {
+      this.toolbarPopover = "none";
+    }
+
+    const bounds = win.getBounds();
+    const display = screen.getDisplayMatching(bounds);
+    const nextDock = resolveToolbarDockState(
+      bounds,
+      display.workArea,
+      this.toolbarDock.orientation,
+      this.toolbarDock.edge,
+    );
+
+    const orientationChanged = nextDock.orientation !== this.toolbarDock.orientation;
+    const edgeChanged = nextDock.edge !== this.toolbarDock.edge;
+
+    if (orientationChanged) {
+      const center = {
+        x: bounds.x + bounds.width / 2,
+        y: bounds.y + bounds.height / 2,
+      };
+      this.toolbarDock = nextDock;
+      const pivoted = this.computeDockedBounds(display.workArea, nextDock, center);
+      this.toolbarBaseBounds = pivoted;
+      this.setToolbarBoundsInternal(win, pivoted);
+      this.emitToolbarDock(nextDock);
+      return;
+    }
+
+    this.toolbarBaseBounds = bounds;
+    if (edgeChanged) {
+      this.toolbarDock = nextDock;
+      this.emitToolbarDock(nextDock);
     }
   }
 
@@ -160,24 +289,30 @@ export class OverlayManager {
     return win;
   }
 
-  private ensureToolbarWindow(overlayWin: BrowserWindow, displayId?: number): BrowserWindow {
+  private ensureToolbarWindow(
+    overlayWin: BrowserWindow,
+    displayId?: number,
+    reposition = false,
+  ): BrowserWindow {
     const targetDisplay = this.resolveTargetDisplay(displayId);
     const { workArea } = targetDisplay;
-    const width = Math.min(TOOLBAR_WIDTH, Math.max(360, workArea.width - 24));
-    const x = Math.round(workArea.x + (workArea.width - width) / 2);
-    const y = Math.round(workArea.y + workArea.height - TOOLBAR_HEIGHT - TOOLBAR_BOTTOM_MARGIN);
 
     if (this.toolbarWindow && !this.toolbarWindow.isDestroyed()) {
-      this.toolbarWindow.setBounds({ x, y, width, height: TOOLBAR_HEIGHT });
+      if (reposition || !this.toolbarBaseBounds) {
+        this.toolbarPopover = "none";
+        const bounds = this.computeDockedBounds(workArea, this.toolbarDock);
+        this.toolbarBaseBounds = bounds;
+        this.setToolbarBoundsInternal(this.toolbarWindow, bounds);
+      }
       this.adapter.configureToolbarWindow(this.toolbarWindow);
       return this.toolbarWindow;
     }
 
+    const bounds = this.computeDockedBounds(workArea, this.toolbarDock);
+    this.toolbarBaseBounds = bounds;
+
     const win = new BrowserWindow({
-      x,
-      y,
-      width,
-      height: TOOLBAR_HEIGHT,
+      ...bounds,
       // Owned by overlayWin so the OS window manager guarantees it stays strictly above the canvas
       parent: overlayWin,
       frame: false,
@@ -203,6 +338,23 @@ export class OverlayManager {
 
     this.adapter.configureToolbarWindow(win);
 
+    // Detect drag completion across single or multiple displays to auto-switch orientation
+    win.on("move", () => {
+      if (this.isResizingToolbarInternally) return;
+      if (this.dragSettleTimer) clearTimeout(this.dragSettleTimer);
+      this.dragSettleTimer = setTimeout(() => {
+        this.dragSettleTimer = null;
+        this.handleToolbarDragged();
+      }, 220);
+    });
+    win.on("moved", () => {
+      if (this.dragSettleTimer) {
+        clearTimeout(this.dragSettleTimer);
+        this.dragSettleTimer = null;
+      }
+      this.handleToolbarDragged();
+    });
+
     const target = this.getToolbarTarget();
     if (target.devUrl) {
       void win.loadURL(target.devUrl);
@@ -212,6 +364,10 @@ export class OverlayManager {
 
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.on("closed", () => {
+      if (this.dragSettleTimer) {
+        clearTimeout(this.dragSettleTimer);
+        this.dragSettleTimer = null;
+      }
       this.toolbarWindow = null;
     });
 
@@ -223,6 +379,7 @@ export class OverlayManager {
     const next = transitionOverlayState(this.state, event);
 
     if (next === "inactive") {
+      this.toolbarPopover = "none";
       if (this.toolbarWindow && !this.toolbarWindow.isDestroyed()) {
         this.toolbarWindow.hide();
       }
@@ -235,8 +392,9 @@ export class OverlayManager {
       return next;
     }
 
+    const displayChanged = displayId !== undefined && displayId !== this.activeDisplayId;
     const overlay = this.ensureOverlayWindow(displayId);
-    const toolbar = this.ensureToolbarWindow(overlay, displayId);
+    const toolbar = this.ensureToolbarWindow(overlay, displayId, displayChanged || event === "ACTIVATE");
 
     this.adapter.configureOverlayWindow(overlay);
     this.adapter.setClickThrough(overlay, next === "click-through");
@@ -250,13 +408,10 @@ export class OverlayManager {
 
     // Re-assert toolbar strictly above overlay after any visibility/state change
     this.adapter.raiseToolbar(toolbar);
-
-    // If entering drawing or frozen mode, focus toolbar rather than overlay so controls
-    // stay immediately accessible and the OS never elevates the full-screen canvas above them.
-    if (next === "drawing" || next === "frozen") {
-      this.adapter.raiseToolbar(toolbar);
+    if (this.activeDisplayId !== undefined) {
+      this.emitActiveDisplay(this.activeDisplayId);
     }
-
+    this.emitToolbarDock(this.toolbarDock);
     this.emitState(next);
     return next;
   }
@@ -275,6 +430,58 @@ export class OverlayManager {
 
   setFrozen(enabled: boolean): OverlayState {
     return this.applyEvent(enabled ? "FREEZE" : "UNFREEZE");
+  }
+
+  setDisplay(displayId: number): OverlayState {
+    const targetDisplay = this.resolveTargetDisplay(displayId);
+    if (this.state === "inactive") {
+      this.emitActiveDisplay(targetDisplay.id);
+      return this.state;
+    }
+
+    const overlay = this.ensureOverlayWindow(targetDisplay.id);
+    const toolbar = this.ensureToolbarWindow(overlay, targetDisplay.id, true);
+
+    this.adapter.configureOverlayWindow(overlay);
+    this.adapter.setClickThrough(overlay, this.state === "click-through");
+    this.adapter.raiseToolbar(toolbar);
+    this.emitActiveDisplay(targetDisplay.id);
+    this.emitToolbarDock(this.toolbarDock);
+    return this.state;
+  }
+
+  setToolbarPopover(popover: ToolbarPopover): void {
+    const win = this.toolbarWindow;
+    if (!win || win.isDestroyed()) return;
+
+    const base = this.toolbarBaseBounds ?? win.getBounds();
+    this.toolbarPopover = popover;
+
+    if (popover === "none") {
+      this.setToolbarBoundsInternal(win, base);
+      return;
+    }
+
+    const display = screen.getDisplayMatching(base);
+    const displayCount = Math.max(2, screen.getAllDisplays().length);
+    const extraHeight = popover === "color" ? 92 : Math.min(220, displayCount * 34 + 18);
+    const extraWidth = popover === "color" ? 124 : 186;
+
+    const next: Electron.Rectangle = { ...base };
+    if (this.toolbarDock.orientation === "horizontal") {
+      next.height = base.height + extraHeight;
+      if (this.toolbarDock.edge === "bottom") {
+        next.y = Math.max(display.workArea.y + 4, base.y - extraHeight);
+      }
+    } else {
+      next.width = base.width + extraWidth;
+      if (this.toolbarDock.edge === "right") {
+        next.x = Math.max(display.workArea.x + 4, base.x - extraWidth);
+      }
+    }
+
+    this.setToolbarBoundsInternal(win, next);
+    this.adapter.raiseToolbar(win);
   }
 
   setToolState(next: OverlayToolState): OverlayToolState {
@@ -300,6 +507,10 @@ export class OverlayManager {
   }
 
   destroy(): void {
+    if (this.dragSettleTimer) {
+      clearTimeout(this.dragSettleTimer);
+      this.dragSettleTimer = null;
+    }
     this.syncEscapeShortcut("inactive");
     if (this.toolbarWindow && !this.toolbarWindow.isDestroyed()) {
       this.toolbarWindow.destroy();
@@ -309,6 +520,7 @@ export class OverlayManager {
     }
     this.toolbarWindow = null;
     this.overlayWindow = null;
+    this.toolbarBaseBounds = null;
     this.state = "inactive";
   }
 }

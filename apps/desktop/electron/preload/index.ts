@@ -5,6 +5,7 @@ import {
   type OverlayAction,
   type OverlayState,
   type OverlayToolState,
+  type ToolbarDockState,
 } from "@project-canvas/shared-types";
 
 const desktopAPI: DesktopAPI = {
@@ -13,6 +14,10 @@ const desktopAPI: DesktopAPI = {
     deactivate: () => ipcRenderer.invoke(IPC_CHANNELS.overlayDeactivate),
     setClickThrough: (enabled) => ipcRenderer.invoke(IPC_CHANNELS.overlaySetClickThrough, enabled),
     setFrozen: (enabled) => ipcRenderer.invoke(IPC_CHANNELS.overlaySetFrozen, enabled),
+    setDisplay: (displayId) => ipcRenderer.invoke(IPC_CHANNELS.overlaySetDisplay, displayId),
+    getActiveDisplayId: () => ipcRenderer.invoke(IPC_CHANNELS.overlayGetActiveDisplayId),
+    getToolbarDock: () => ipcRenderer.invoke(IPC_CHANNELS.overlayGetToolbarDock),
+    setToolbarPopover: (popover) => ipcRenderer.invoke(IPC_CHANNELS.overlaySetToolbarPopover, popover),
     clear: () => ipcRenderer.invoke(IPC_CHANNELS.overlayClear),
     sendAction: (action) => ipcRenderer.invoke(IPC_CHANNELS.overlayAction, action),
     setToolState: (state) => ipcRenderer.invoke(IPC_CHANNELS.overlaySetToolState, state),
@@ -25,6 +30,24 @@ const desktopAPI: DesktopAPI = {
       ipcRenderer.on(IPC_CHANNELS.overlayStateChanged, handler);
       return () => {
         ipcRenderer.removeListener(IPC_CHANNELS.overlayStateChanged, handler);
+      };
+    },
+    onActiveDisplayChanged: (callback) => {
+      const handler = (_event: Electron.IpcRendererEvent, displayId: number) => {
+        callback(displayId);
+      };
+      ipcRenderer.on(IPC_CHANNELS.overlayActiveDisplayChanged, handler);
+      return () => {
+        ipcRenderer.removeListener(IPC_CHANNELS.overlayActiveDisplayChanged, handler);
+      };
+    },
+    onToolbarDockChanged: (callback) => {
+      const handler = (_event: Electron.IpcRendererEvent, dock: ToolbarDockState) => {
+        callback(dock);
+      };
+      ipcRenderer.on(IPC_CHANNELS.overlayToolbarDockChanged, handler);
+      return () => {
+        ipcRenderer.removeListener(IPC_CHANNELS.overlayToolbarDockChanged, handler);
       };
     },
     onClearRequested: (callback) => {

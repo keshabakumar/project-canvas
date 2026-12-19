@@ -40,7 +40,6 @@ const RIBBON_TABS: Array<{
 }> = [
   { id: "home", label: "Home", icon: Home },
   { id: "whiteboard", label: "Whiteboard", icon: PenTool },
-  { id: "overlay", label: "Annotate", icon: SquareMousePointer },
   { id: "network", label: "Network", icon: Network },
   { id: "pdf", label: "PDF", icon: FileText },
   { id: "presentation", label: "Present", icon: Presentation },
@@ -159,7 +158,6 @@ export function DesktopRibbonHeader(): React.ReactElement {
     View: [
       { label: "Home", onClick: () => setRoute("home") },
       { label: "Whiteboard", onClick: () => setRoute("whiteboard") },
-      { label: "Screen annotation", onClick: () => setRoute("overlay") },
       { label: "Network designer", onClick: () => setRoute("network") },
       { label: "PDF workspace", onClick: () => setRoute("pdf") },
       { label: "Presentation mode", onClick: () => setRoute("presentation") },
@@ -187,8 +185,6 @@ export function DesktopRibbonHeader(): React.ReactElement {
             void window.desktopAPI.overlay.activate().then(() =>
               window.desktopAPI?.overlay.setFrozen(true),
             );
-          } else {
-            setRoute("overlay");
           }
         },
         dividerAfter: true,
@@ -310,12 +306,6 @@ export function DesktopRibbonHeader(): React.ReactElement {
               >
                 <Icon size={13} strokeWidth={1.5} />
                 <span>{tab.label}</span>
-                {tab.id === "overlay" && isOverlayActive ? (
-                  <span
-                    className="h-1.5 w-1.5 rounded-full"
-                    style={{ backgroundColor: "var(--accent)" }}
-                  />
-                ) : null}
               </button>
             );
           })}
@@ -357,6 +347,34 @@ export function DesktopRibbonHeader(): React.ReactElement {
             />
             Local
           </span>
+
+          <button
+            type="button"
+            onClick={() => void toggleScreenOverlay()}
+            aria-pressed={isOverlayActive}
+            title={
+              isOverlayActive
+                ? "Disable screen annotation overlay (Ctrl+Shift+A / Esc)"
+                : "Enable screen annotation overlay (Ctrl+Shift+A)"
+            }
+            className="flex h-6 shrink-0 items-center gap-1 rounded border px-2 text-[11px] font-medium transition-colors"
+            style={{
+              borderColor: isOverlayActive ? "var(--accent)" : "var(--border-subtle)",
+              backgroundColor: isOverlayActive ? "var(--accent)" : "var(--bg-surface)",
+              color: isOverlayActive ? "#ffffff" : "var(--text-primary)",
+            }}
+          >
+            <span
+              className="h-1.5 w-1.5 rounded-full"
+              style={{
+                backgroundColor: isOverlayActive ? "#ffffff" : "var(--text-muted)",
+              }}
+            />
+            <SquareMousePointer size={12} strokeWidth={1.5} />
+            <span className="leading-none whitespace-nowrap">
+              {isOverlayActive ? "Annotate ON" : "Annotate"}
+            </span>
+          </button>
 
           <button
             type="button"
@@ -423,8 +441,6 @@ export function DesktopRibbonHeader(): React.ReactElement {
                   void window.desktopAPI.overlay.activate().then(() =>
                     window.desktopAPI?.overlay.setFrozen(true),
                   );
-                } else {
-                  setRoute("overlay");
                 }
               }}
             />

@@ -4,7 +4,6 @@ import { DesktopRibbonHeader } from "./components/DesktopRibbonHeader";
 import { WorkspaceErrorBoundary } from "./components/WorkspaceErrorBoundary";
 import { HomePage } from "./pages/HomePage";
 import { WhiteboardPage } from "./pages/WhiteboardPage";
-import { ScreenAnnotationPage } from "./pages/ScreenAnnotationPage";
 import { PdfWorkspacePage } from "./pages/PdfWorkspacePage";
 import { NetworkDesignerPage } from "./pages/NetworkDesignerPage";
 import { PresentationPage } from "./pages/PresentationPage";
@@ -105,8 +104,6 @@ export function App(): React.ReactElement {
         );
       case "whiteboard":
         return <WhiteboardPage />;
-      case "overlay":
-        return <ScreenAnnotationPage />;
       case "network":
         return <NetworkDesignerPage />;
       case "pdf":

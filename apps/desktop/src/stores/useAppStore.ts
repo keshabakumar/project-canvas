@@ -16,7 +16,6 @@ import type {
 export type NavRoute =
   | "home"
   | "whiteboard"
-  | "overlay"
   | "network"
   | "pdf"
   | "presentation"

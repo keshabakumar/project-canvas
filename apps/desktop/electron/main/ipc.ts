@@ -22,6 +22,7 @@ import {
   SaveAutosaveRequestSchema,
   SaveProjectRequestSchema,
   ThemeModeSchema,
+  ToolbarPopoverSchema,
   type AppInfo,
   type CaptureSourceInfo,
   type DisplayInfo,
@@ -110,6 +111,22 @@ export function registerIpcHandlers(
     return overlayManager.setFrozen(booleanSchema.parse(enabled));
   });
 
+  ipcMain.handle(IPC_CHANNELS.overlaySetDisplay, (_event, displayId: unknown) => {
+    return overlayManager.setDisplay(z.number().int().parse(displayId));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.overlayGetActiveDisplayId, () => {
+    return overlayManager.getActiveDisplayId();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.overlayGetToolbarDock, () => {
+    return overlayManager.getToolbarDock();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.overlaySetToolbarPopover, (_event, popover: unknown) => {
+    overlayManager.setToolbarPopover(ToolbarPopoverSchema.parse(popover));
+  });
+
   ipcMain.handle(IPC_CHANNELS.overlayClear, () => {
     overlayManager.clear();
   });
@@ -156,7 +173,9 @@ export function registerIpcHandlers(
 
   ipcMain.handle(IPC_CHANNELS.screenshotCaptureScreen, async (_event, displayId: unknown) => {
     const parsedId = optionalDisplayIdSchema.parse(displayId);
-    const { image } = await captureDisplayImage(parsedId ?? overlayManager.getActiveDisplayId());
+    const { image } = await captureDisplayImage(
+      parsedId ?? overlayManager.getActiveDisplayId() ?? undefined,
+    );
     return image ? image.toDataURL() : null;
   });
 
@@ -164,7 +183,9 @@ export function registerIpcHandlers(
     IPC_CHANNELS.screenshotSaveScreen,
     async (_event, displayId: unknown): Promise<SaveScreenshotResult> => {
       const parsedId = optionalDisplayIdSchema.parse(displayId);
-      const { image } = await captureDisplayImage(parsedId ?? overlayManager.getActiveDisplayId());
+      const { image } = await captureDisplayImage(
+        parsedId ?? overlayManager.getActiveDisplayId() ?? undefined,
+      );
       if (!image) {
         return { canceled: true, filePath: null };
       }
@@ -194,7 +215,7 @@ export function registerIpcHandlers(
       const region = RegionRectSchema.parse(rawRegion);
       const parsedId = optionalDisplayIdSchema.parse(displayId);
       const { image, display } = await captureDisplayImage(
-        parsedId ?? overlayManager.getActiveDisplayId(),
+        parsedId ?? overlayManager.getActiveDisplayId() ?? undefined,
       );
       if (!image) {
         return { canceled: true, filePath: null };

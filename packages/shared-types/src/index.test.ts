@@ -3,6 +3,7 @@ import {
   ProjectDocumentSchema,
   transitionOverlayState,
   DisplayInfoSchema,
+  resolveToolbarDockState,
 } from "./index";
 
 describe("overlay state machine", () => {
@@ -82,5 +83,64 @@ describe("shared schemas", () => {
       primary: true,
     });
     expect(parsed.success).toBe(false);
+  });
+});
+
+describe("resolveToolbarDockState", () => {
+  const workArea = { x: 0, y: 0, width: 1920, height: 1040 };
+
+  it("switches to vertical left when placed near the left edge", () => {
+    expect(
+      resolveToolbarDockState(
+        { x: 10, y: 400, width: 42, height: 420 },
+        workArea,
+        "horizontal",
+        "bottom",
+      ),
+    ).toEqual({ orientation: "vertical", edge: "left" });
+  });
+
+  it("switches to vertical right when placed near the right edge", () => {
+    expect(
+      resolveToolbarDockState(
+        { x: 1860, y: 420, width: 42, height: 420 },
+        workArea,
+        "horizontal",
+        "bottom",
+      ),
+    ).toEqual({ orientation: "vertical", edge: "right" });
+  });
+
+  it("switches to horizontal top when placed near the top edge", () => {
+    expect(
+      resolveToolbarDockState(
+        { x: 700, y: 12, width: 480, height: 42 },
+        workArea,
+        "vertical",
+        "right",
+      ),
+    ).toEqual({ orientation: "horizontal", edge: "top" });
+  });
+
+  it("switches to horizontal bottom when placed near the bottom edge", () => {
+    expect(
+      resolveToolbarDockState(
+        { x: 700, y: 980, width: 480, height: 42 },
+        workArea,
+        "vertical",
+        "left",
+      ),
+    ).toEqual({ orientation: "horizontal", edge: "bottom" });
+  });
+
+  it("preserves current orientation when floating in the center", () => {
+    expect(
+      resolveToolbarDockState(
+        { x: 720, y: 480, width: 480, height: 42 },
+        workArea,
+        "vertical",
+        "left",
+      ),
+    ).toEqual({ orientation: "vertical", edge: "left" });
   });
 });

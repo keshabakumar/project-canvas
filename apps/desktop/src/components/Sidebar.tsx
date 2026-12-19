@@ -8,7 +8,6 @@ import {
   PenTool,
   Presentation,
   Settings,
-  SquareMousePointer,
   Video,
 } from "lucide-react";
 import { useAppStore, type NavRoute } from "../stores/useAppStore";
@@ -26,7 +25,6 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
     items: [
       { id: "home", label: "Home", icon: Home },
       { id: "whiteboard", label: "Whiteboard", icon: PenTool },
-      { id: "overlay", label: "Screen annotation", icon: SquareMousePointer, shortcut: "Ctrl+Shift+A" },
     ],
   },
   {
@@ -51,7 +49,6 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
 export function Sidebar(): React.ReactElement {
   const activeRoute = useAppStore((s) => s.activeRoute);
   const setRoute = useAppStore((s) => s.setRoute);
-  const overlayState = useAppStore((s) => s.overlayState);
 
   return (
     <aside
@@ -125,13 +122,6 @@ export function Sidebar(): React.ReactElement {
                       <Icon size={16} strokeWidth={1.5} />
                     </span>
                     <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                    {item.id === "overlay" && overlayState !== "inactive" ? (
-                      <span
-                        className="h-1.5 w-1.5 rounded-full"
-                        style={{ backgroundColor: "var(--accent)" }}
-                        title={`Overlay: ${overlayState}`}
-                      />
-                    ) : null}
                   </button>
                 );
               })}

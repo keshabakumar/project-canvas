@@ -212,6 +212,60 @@ export type OverlayToolState = z.infer<typeof OverlayToolStateSchema>;
 export const OverlayActionSchema = z.enum(["undo", "redo", "clear"]);
 export type OverlayAction = z.infer<typeof OverlayActionSchema>;
 
+export const ToolbarOrientationSchema = z.enum(["horizontal", "vertical"]);
+export type ToolbarOrientation = z.infer<typeof ToolbarOrientationSchema>;
+
+export const ToolbarDockEdgeSchema = z.enum(["top", "bottom", "left", "right"]);
+export type ToolbarDockEdge = z.infer<typeof ToolbarDockEdgeSchema>;
+
+export const ToolbarPopoverSchema = z.enum(["none", "color", "displays"]);
+export type ToolbarPopover = z.infer<typeof ToolbarPopoverSchema>;
+
+export function resolveToolbarDockState(
+  bounds: { x: number; y: number; width: number; height: number },
+  workArea: { x: number; y: number; width: number; height: number },
+  currentOrientation: ToolbarOrientation,
+  currentEdge: ToolbarDockEdge,
+  edgeThreshold = 130,
+): { orientation: ToolbarOrientation; edge: ToolbarDockEdge } {
+  const cx = bounds.x + bounds.width / 2;
+  const cy = bounds.y + bounds.height / 2;
+
+  const distLeft = cx - workArea.x;
+  const distRight = workArea.x + workArea.width - cx;
+  const distTop = cy - workArea.y;
+  const distBottom = workArea.y + workArea.height - cy;
+
+  const minHoriz = Math.min(distLeft, distRight);
+  const minVert = Math.min(distTop, distBottom);
+
+  if (minHoriz <= edgeThreshold && minHoriz < minVert) {
+    return {
+      orientation: "vertical",
+      edge: distLeft <= distRight ? "left" : "right",
+    };
+  }
+
+  if (minVert <= edgeThreshold && minVert <= minHoriz) {
+    return {
+      orientation: "horizontal",
+      edge: distTop <= distBottom ? "top" : "bottom",
+    };
+  }
+
+  return {
+    orientation: currentOrientation,
+    edge:
+      currentOrientation === "vertical"
+        ? distLeft <= distRight
+          ? "left"
+          : "right"
+        : distTop <= distBottom
+          ? "top"
+          : "bottom",
+  };
+}
+
 export const RegionRectSchema = z.object({
   x: z.number(),
   y: z.number(),
@@ -247,6 +301,12 @@ export const IPC_CHANNELS = {
   overlayDeactivate: "overlay:deactivate",
   overlaySetClickThrough: "overlay:set-click-through",
   overlaySetFrozen: "overlay:set-frozen",
+  overlaySetDisplay: "overlay:set-display",
+  overlayGetActiveDisplayId: "overlay:get-active-display-id",
+  overlayActiveDisplayChanged: "overlay:active-display-changed",
+  overlayGetToolbarDock: "overlay:get-toolbar-dock",
+  overlayToolbarDockChanged: "overlay:toolbar-dock-changed",
+  overlaySetToolbarPopover: "overlay:set-toolbar-popover",
   overlayClear: "overlay:clear",
   overlayAction: "overlay:action",
   overlayActionRequested: "overlay:action-requested",
@@ -282,18 +342,29 @@ export const IPC_CHANNELS = {
   themeSet: "theme:set",
 } as const;
 
+export interface ToolbarDockState {
+  orientation: ToolbarOrientation;
+  edge: ToolbarDockEdge;
+}
+
 export interface DesktopAPI {
   overlay: {
     activate(displayId?: number): Promise<OverlayState>;
     deactivate(): Promise<OverlayState>;
     setClickThrough(enabled: boolean): Promise<OverlayState>;
     setFrozen(enabled: boolean): Promise<OverlayState>;
+    setDisplay(displayId: number): Promise<OverlayState>;
+    getActiveDisplayId(): Promise<number | null>;
+    getToolbarDock(): Promise<ToolbarDockState>;
+    setToolbarPopover(popover: ToolbarPopover): Promise<void>;
     clear(): Promise<void>;
     sendAction(action: OverlayAction): Promise<void>;
     setToolState(state: OverlayToolState): Promise<OverlayToolState>;
     getToolState(): Promise<OverlayToolState>;
     getState(): Promise<OverlayState>;
     onStateChanged(callback: (state: OverlayState) => void): () => void;
+    onActiveDisplayChanged(callback: (displayId: number) => void): () => void;
+    onToolbarDockChanged(callback: (dock: ToolbarDockState) => void): () => void;
     onClearRequested(callback: () => void): () => void;
     onActionRequested(callback: (action: OverlayAction) => void): () => void;
     onToolStateChanged(callback: (state: OverlayToolState) => void): () => void;

@@ -112,8 +112,7 @@ export async function pickPdfDocument(): Promise<void> {
 export async function toggleScreenOverlay(displayId?: number): Promise<void> {
   const store = useAppStore.getState();
   if (!window.desktopAPI) {
-    store.setRoute("overlay");
-    store.setStatusMessage("System-wide overlay requires the Electron desktop app");
+    store.setStatusMessage("Screen annotation overlay requires the Electron desktop app");
     return;
   }
   if (store.overlayState === "inactive") {
