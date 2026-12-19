@@ -7,8 +7,6 @@ import {
   ArrowUpToLine,
   BoxSelect,
   Brush,
-  ChevronsLeft,
-  ChevronsRight,
   Circle,
   Copy,
   Diamond,
@@ -28,14 +26,17 @@ import {
   Plus,
   RotateCcw,
   RotateCw,
-  Search,
+  Shapes,
   SlidersHorizontal,
   Square,
   StickyNote,
   Trash2,
   Type,
   Unlock,
+  Upload,
   X,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 import {
   FILL_PALETTE,
@@ -60,8 +61,47 @@ import {
   type GridStyle,
   type ResizeHandle,
 } from "./engine";
+import {
+  BUILT_IN_OBJECTS,
+  createObjectItem,
+  loadStoredObjects,
+  saveStoredObjects,
+  type ObjectLibraryItem,
+} from "./object-library";
 
-export type { CanvasElement, CanvasScene, CanvasTool, GridStyle };
+export type { CanvasElement, CanvasScene, CanvasTool, GridStyle, ObjectLibraryItem };
+
+export type SyncedAnnotationTool =
+  | "pen"
+  | "highlighter"
+  | "arrow"
+  | "rect"
+  | "ellipse"
+  | "eraser";
+
+export interface SyncedToolState {
+  tool: SyncedAnnotationTool;
+  color: string;
+  strokeWidth: number;
+}
+
+const WHITEBOARD_TO_ANNOTATION: Partial<Record<CanvasTool, SyncedAnnotationTool>> = {
+  pen: "pen",
+  marker: "highlighter",
+  arrow: "arrow",
+  rect: "rect",
+  ellipse: "ellipse",
+  eraser: "eraser",
+};
+
+const ANNOTATION_TO_WHITEBOARD: Record<SyncedAnnotationTool, CanvasTool> = {
+  pen: "pen",
+  highlighter: "marker",
+  arrow: "arrow",
+  rect: "rect",
+  ellipse: "ellipse",
+  eraser: "eraser",
+};
 
 export interface WhiteboardSceneData {
   elements?: readonly Record<string, unknown>[];
@@ -78,6 +118,8 @@ export interface WhiteboardCanvasProps {
   theme: "dark" | "light";
   initialData?: WhiteboardSceneData;
   onSceneChange?: (scene: WhiteboardSceneData) => void;
+  syncedToolState?: SyncedToolState | null;
+  onSyncedToolStateChange?: (next: SyncedToolState) => void;
 }
 
 interface ToolDef {
@@ -93,11 +135,10 @@ const TOOL_GROUPS: ToolDef[][] = [
     { id: "select", label: "Move / Transform", shortLabel: "Move", shortcut: "V", icon: MousePointer2 },
     { id: "marquee", label: "Marquee Select", shortLabel: "Marquee", shortcut: "M", icon: BoxSelect },
     { id: "pan", label: "Hand Pan", shortLabel: "Pan", shortcut: "H", icon: Hand },
-    { id: "zoom", label: "Zoom (Alt: Out)", shortLabel: "Zoom", shortcut: "Z", icon: Search },
   ],
   [
     { id: "pen", label: "Brush / Pen", shortLabel: "Brush", shortcut: "B", icon: Brush },
-    { id: "marker", label: "Marker", shortLabel: "Marker", shortcut: "K", icon: Highlighter },
+    { id: "marker", label: "Marker / Highlighter", shortLabel: "Marker", shortcut: "K", icon: Highlighter },
     { id: "eraser", label: "Eraser", shortLabel: "Eraser", shortcut: "E", icon: Eraser },
     { id: "eyedropper", label: "Eyedropper", shortLabel: "Pick", shortcut: "I", icon: Pipette },
   ],
@@ -112,7 +153,6 @@ const TOOL_GROUPS: ToolDef[][] = [
   [
     { id: "text", label: "Type Tool", shortLabel: "Text", shortcut: "T", icon: Type },
     { id: "sticky", label: "Sticky Note", shortLabel: "Note", shortcut: "S", icon: StickyNote },
-    { id: "image", label: "Place Image", shortLabel: "Image", shortcut: "G", icon: ImagePlus },
   ],
 ];
 
@@ -262,13 +302,14 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
   theme,
   initialData,
   onSceneChange,
+  syncedToolState,
+  onSyncedToolStateChange,
 }: WhiteboardCanvasProps): React.ReactElement {
   const defaultStroke = theme === "dark" ? "#f1f3f5" : "#111827";
   const canvasBg = theme === "dark" ? "#101114" : "#f7f8fa";
   const gridColor = theme === "dark" ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.09)";
 
   const [tool, setTool] = useState<CanvasTool>("pen");
-  const [doubleCol, setDoubleCol] = useState<boolean>(true);
   const [stroke, setStroke] = useState<string>(defaultStroke);
   const [fill, setFill] = useState<string>("transparent");
   const [strokeWidth, setStrokeWidth] = useState<number>(2.5);
@@ -276,11 +317,20 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
   const [opacity, setOpacity] = useState<number>(1);
   const [gridStyle, setGridStyle] = useState<GridStyle>(initialData?.gridStyle ?? "dots");
   const [openPanel, setOpenPanel] = useState<"properties" | "layers" | null>(null);
+  const [objectsOpen, setObjectsOpen] = useState<boolean>(false);
+  const [storedObjects, setStoredObjects] = useState<ObjectLibraryItem[]>(() =>
+    loadStoredObjects(),
+  );
+  const [objectNotice, setObjectNotice] = useState<string | null>(null);
   const [toolMenu, setToolMenu] = useState<{
     tool: CanvasTool;
     x: number;
     y: number;
   } | null>(null);
+  const suppressNextSyncRef = useRef(false);
+  const onSyncedChangeRef = useRef(onSyncedToolStateChange);
+  onSyncedChangeRef.current = onSyncedToolStateChange;
+  const lastSharedToolRef = useRef<SyncedAnnotationTool>("pen");
 
   const [elements, setElements] = useState<CanvasElement[]>(() =>
     parseInitialElements(initialData),
@@ -349,6 +399,37 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
       return prev;
     });
   }, [theme]);
+
+  // Receive live tool/color/stroke updates from Screen Annotation overlay
+  useEffect(() => {
+    if (!syncedToolState) return;
+    suppressNextSyncRef.current = true;
+    const mappedTool = ANNOTATION_TO_WHITEBOARD[syncedToolState.tool];
+    lastSharedToolRef.current = syncedToolState.tool;
+    setTool((prev) => (prev === mappedTool ? prev : mappedTool));
+    setStroke((prev) => (prev === syncedToolState.color ? prev : syncedToolState.color));
+    setStrokeWidth((prev) =>
+      prev === syncedToolState.strokeWidth ? prev : syncedToolState.strokeWidth,
+    );
+  }, [syncedToolState]);
+
+  // Push Whiteboard tool/color/stroke updates back to Screen Annotation overlay
+  useEffect(() => {
+    if (!onSyncedChangeRef.current) return;
+    if (suppressNextSyncRef.current) {
+      suppressNextSyncRef.current = false;
+      return;
+    }
+    const mapped = WHITEBOARD_TO_ANNOTATION[tool];
+    if (mapped) {
+      lastSharedToolRef.current = mapped;
+    }
+    onSyncedChangeRef.current({
+      tool: lastSharedToolRef.current,
+      color: stroke,
+      strokeWidth,
+    });
+  }, [tool, stroke, strokeWidth]);
 
   const schedulePersist = useCallback(
     (nextElements: CanvasElement[], nextGrid: GridStyle, nextZoom: number, nextOffset: CanvasPoint) => {
@@ -567,28 +648,22 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     fileInputRef.current?.click();
   };
 
-  const handleImageFilePicked = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = typeof reader.result === "string" ? reader.result : null;
-      if (!dataUrl) return;
+  const placeImageOnCanvas = useCallback(
+    (name: string, dataUrl: string) => {
       const img = new Image();
       img.onload = () => {
         imageCacheRef.current.set(dataUrl, img);
-        const maxW = 360;
-        const ratio = img.naturalWidth > 0 ? img.naturalHeight / img.naturalWidth : 0.75;
-        const w = Math.min(maxW, Math.max(80, img.naturalWidth || 240));
-        const h = Math.max(60, Math.round(w * ratio));
+        const maxW = 240;
+        const ratio = img.naturalWidth > 0 ? img.naturalHeight / img.naturalWidth : 1;
+        const w = Math.min(maxW, Math.max(64, img.naturalWidth || 120));
+        const h = Math.max(48, Math.round(w * ratio));
         const id = createElementId();
         const el: CanvasElement = {
           id,
-          name: file.name,
+          name,
           type: "image",
-          x: Math.round((120 - offset.x) / zoom),
-          y: Math.round((80 - offset.y) / zoom),
+          x: Math.round((160 - offset.x) / zoom),
+          y: Math.round((100 - offset.y) / zoom),
           width: w,
           height: h,
           stroke: "#3b82f6",
@@ -602,8 +677,38 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
         setTool("select");
       };
       img.src = dataUrl;
+    },
+    [commitElements, offset.x, offset.y, zoom],
+  );
+
+  const handleImageFilePicked = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === "string" ? reader.result : null;
+      if (!dataUrl) return;
+      // Save uploaded PNG/image into persistent Object Library so it appears under Objects
+      const item = createObjectItem(file.name, dataUrl);
+      const next = [item, ...storedObjects];
+      const saved = saveStoredObjects(next);
+      setStoredObjects(next);
+      setObjectNotice(
+        saved
+          ? `Saved "${item.name}" to Objects`
+          : "Added to canvas (too large for persistent storage)",
+      );
+      window.setTimeout(() => setObjectNotice(null), 2600);
+      placeImageOnCanvas(item.name, dataUrl);
     };
     reader.readAsDataURL(file);
+  };
+
+  const handleDeleteStoredObject = (id: string) => {
+    const next = storedObjects.filter((item) => item.id !== id);
+    saveStoredObjects(next);
+    setStoredObjects(next);
   };
 
   const selectTool = (next: CanvasTool) => {
@@ -1208,6 +1313,20 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
 
           <button
             type="button"
+            onClick={openImagePicker}
+            title="Upload PNG / image and store it in Objects library"
+            className="flex h-6 items-center gap-1 rounded border px-1.5 text-[11px] font-medium"
+            style={{
+              borderColor: "var(--accent)",
+              color: "var(--accent-text)",
+              backgroundColor: "var(--accent-soft)",
+            }}
+          >
+            <Upload size={11} strokeWidth={1.6} />
+            <span>Object</span>
+          </button>
+          <button
+            type="button"
             onClick={handleExportPng}
             className="flex h-6 items-center gap-1 rounded border px-1.5 text-[11px] font-medium"
             style={{
@@ -1267,107 +1386,134 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
 
       {/* Main 3-column Photoshop-style workspace */}
       <div className="flex min-h-0 flex-1">
-        {/* Left Photoshop Toolbox */}
+        {/* Left Single-Column Photoshop-Style Toolbox (small icons, all tools visible) */}
         <aside
           aria-label="Drawing tools"
-          className="flex shrink-0 flex-col items-center justify-between border-r py-2"
+          className="flex w-[42px] shrink-0 flex-col items-center justify-between border-r py-1"
           style={{
-            width: doubleCol ? 124 : 64,
             backgroundColor: "var(--bg-sidebar)",
             borderColor: "var(--border-subtle)",
           }}
         >
-          <div className="flex w-full flex-col items-center overflow-y-auto px-1.5">
-            {/* Collapse / 2-column toggle */}
-            <button
-              type="button"
-              onClick={() => setDoubleCol((d) => !d)}
-              title={doubleCol ? "Single-column toolbox" : "Double-column toolbox"}
-              className="mb-2 flex h-5 w-full items-center justify-end rounded px-1"
-              style={{ color: "var(--text-muted)" }}
-            >
-              {doubleCol ? (
-                <ChevronsLeft size={13} strokeWidth={1.5} />
-              ) : (
-                <ChevronsRight size={13} strokeWidth={1.5} />
-              )}
-            </button>
-
+          <div className="flex w-full flex-col items-center gap-px overflow-x-hidden overflow-y-auto px-1">
             {TOOL_GROUPS.map((group, gIdx) => (
               <React.Fragment key={gIdx}>
                 {gIdx > 0 ? (
                   <div
-                    className="my-2 h-px w-full"
+                    className="my-0.5 h-px w-5 shrink-0"
                     style={{ backgroundColor: "var(--border-subtle)" }}
                   />
                 ) : null}
-                <div
-                  className={
-                    doubleCol
-                      ? "grid w-full grid-cols-2 gap-1"
-                      : "flex w-full flex-col items-center gap-1"
-                  }
-                >
-                  {group.map((item) => {
-                    const Icon = item.icon;
-                    const active = tool === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        title={`${item.label} (${item.shortcut}) — Right-click for options`}
-                        aria-label={item.label}
-                        onClick={() => selectTool(item.id)}
-                        onContextMenu={(e) => {
-                          e.preventDefault();
-                          openToolContextMenu(item.id, e.clientX, e.clientY);
-                        }}
-                        className="relative flex h-11 w-full flex-col items-center justify-center gap-0.5 rounded-md px-0.5 transition-colors"
-                        style={{
-                          backgroundColor: active ? "var(--accent-soft)" : "transparent",
-                          color: active ? "var(--accent-text)" : "var(--text-secondary)",
-                          border: active ? "1px solid var(--accent)" : "1px solid transparent",
-                        }}
-                      >
-                        <Icon
-                          size={15}
-                          strokeWidth={item.id === "round-rect" ? 2.1 : 1.5}
-                        />
-                        <span
-                          className="w-full truncate text-center leading-none"
-                          style={{ fontSize: 10 }}
-                        >
-                          {item.shortLabel}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+                {group.map((item) => {
+                  const Icon = item.icon;
+                  const active = tool === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      title={`${item.label} (${item.shortcut}) — Right-click for options`}
+                      aria-label={item.label}
+                      onClick={() => selectTool(item.id)}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        openToolContextMenu(item.id, e.clientX, e.clientY);
+                      }}
+                      className="flex h-[20px] w-[26px] shrink-0 items-center justify-center rounded transition-colors"
+                      style={{
+                        backgroundColor: active ? "var(--accent-soft)" : "transparent",
+                        color: active ? "var(--accent-text)" : "var(--text-secondary)",
+                        border: active ? "1px solid var(--accent)" : "1px solid transparent",
+                      }}
+                    >
+                      <Icon
+                        size={13}
+                        strokeWidth={item.id === "round-rect" ? 2.1 : 1.6}
+                      />
+                    </button>
+                  );
+                })}
               </React.Fragment>
             ))}
+
+            {/* Zoom In & Zoom Out right inside the single-column toolbox */}
+            <div
+              className="my-0.5 h-px w-5 shrink-0"
+              style={{ backgroundColor: "var(--border-subtle)" }}
+            />
+            <button
+              type="button"
+              title="Zoom in (+)"
+              aria-label="Zoom in"
+              onClick={() => setZoom((z) => Math.min(4, Number((z * 1.2).toFixed(2))))}
+              className="flex h-[20px] w-[26px] shrink-0 items-center justify-center rounded transition-colors"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              <ZoomIn size={13} strokeWidth={1.6} />
+            </button>
+            <button
+              type="button"
+              title="Zoom out (-)"
+              aria-label="Zoom out"
+              onClick={() => setZoom((z) => Math.max(0.25, Number((z / 1.2).toFixed(2))))}
+              className="flex h-[20px] w-[26px] shrink-0 items-center justify-center rounded transition-colors"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              <ZoomOut size={13} strokeWidth={1.6} />
+            </button>
+
+            {/* Objects PNG Library & Quick Upload */}
+            <div
+              className="my-0.5 h-px w-5 shrink-0"
+              style={{ backgroundColor: "var(--border-subtle)" }}
+            />
+            <button
+              type="button"
+              title="Objects library (PNGs & stamps)"
+              aria-label="Objects library"
+              aria-pressed={objectsOpen}
+              onClick={() => setObjectsOpen((o) => !o)}
+              className="flex h-[20px] w-[26px] shrink-0 items-center justify-center rounded transition-colors"
+              style={{
+                backgroundColor: objectsOpen ? "var(--accent-soft)" : "transparent",
+                color: objectsOpen ? "var(--accent-text)" : "var(--text-secondary)",
+                border: objectsOpen ? "1px solid var(--accent)" : "1px solid transparent",
+              }}
+            >
+              <Shapes size={13} strokeWidth={1.6} />
+            </button>
+            <button
+              type="button"
+              title="Upload PNG / image to Objects (G)"
+              aria-label="Upload object image"
+              onClick={openImagePicker}
+              className="flex h-[20px] w-[26px] shrink-0 items-center justify-center rounded transition-colors"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              <ImagePlus size={13} strokeWidth={1.6} />
+            </button>
           </div>
 
-          {/* Photoshop signature Foreground / Background Color Wells */}
+          {/* Compact Foreground / Background Color Wells */}
           <div
-            className="mt-2 flex w-full shrink-0 flex-col items-center gap-2 border-t px-2 pt-3"
+            className="mt-1 flex w-full shrink-0 flex-col items-center gap-1 border-t pt-1.5"
             style={{ borderColor: "var(--border-subtle)" }}
           >
-            <div className="relative h-11 w-11 shrink-0">
+            <div className="relative h-8 w-8 shrink-0">
               {/* Background / Fill swatch */}
               <button
                 type="button"
                 title="Background / Fill color"
                 aria-label="Background fill color"
                 onClick={() => bgInputRef.current?.click()}
-                className="absolute right-0 bottom-0 h-6 w-6 rounded border"
+                className="absolute right-0 bottom-0 h-[18px] w-[18px] rounded-sm border"
                 style={{
                   backgroundColor: fill === "transparent" ? "var(--bg-surface)" : fill,
                   backgroundImage:
                     fill === "transparent"
                       ? "linear-gradient(45deg, rgba(148,163,184,0.35) 25%, transparent 25%, transparent 75%, rgba(148,163,184,0.35) 75%), linear-gradient(45deg, rgba(148,163,184,0.35) 25%, transparent 25%, transparent 75%, rgba(148,163,184,0.35) 75%)"
                       : undefined,
-                  backgroundSize: fill === "transparent" ? "8px 8px" : undefined,
-                  backgroundPosition: fill === "transparent" ? "0 0, 4px 4px" : undefined,
+                  backgroundSize: fill === "transparent" ? "6px 6px" : undefined,
+                  backgroundPosition: fill === "transparent" ? "0 0, 3px 3px" : undefined,
                   borderColor: "var(--text-muted)",
                 }}
               />
@@ -1377,7 +1523,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                 title="Foreground / Stroke color"
                 aria-label="Foreground stroke color"
                 onClick={() => fgInputRef.current?.click()}
-                className="absolute top-0 left-0 h-6 w-6 rounded border shadow-xs"
+                className="absolute top-0 left-0 h-[18px] w-[18px] rounded-sm border"
                 style={{
                   backgroundColor: stroke,
                   borderColor: "var(--text-muted)",
@@ -1389,28 +1535,16 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                 title="Swap colors (X)"
                 aria-label="Swap foreground and background colors"
                 onClick={swapColors}
-                className="absolute -top-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded border"
+                className="absolute -top-0.5 -right-0.5 flex h-3 w-3 items-center justify-center rounded-sm border"
                 style={{
                   backgroundColor: "var(--bg-surface)",
                   borderColor: "var(--border-subtle)",
                   color: "var(--text-secondary)",
                 }}
               >
-                <ArrowLeftRight size={10} strokeWidth={1.75} />
+                <ArrowLeftRight size={8} strokeWidth={1.75} />
               </button>
             </div>
-            <button
-              type="button"
-              onClick={resetColors}
-              title="Reset colors (D)"
-              className="rounded border px-2 py-0.5 text-[10px]"
-              style={{
-                borderColor: "var(--border-subtle)",
-                color: "var(--text-secondary)",
-              }}
-            >
-              Reset
-            </button>
           </div>
         </aside>
 
@@ -1464,6 +1598,147 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                 resize: "both",
               }}
             />
+          ) : null}
+
+          {/* On-demand PNG Object Library Popover (next to left toolbox) */}
+          {objectsOpen ? (
+            <div
+              role="dialog"
+              aria-label="Objects library"
+              className="absolute top-2 left-2 flex max-h-[calc(100%-16px)] w-64 flex-col overflow-hidden rounded-xl border shadow-lg"
+              style={{
+                backgroundColor: "var(--bg-sidebar)",
+                borderColor: "var(--border-strong)",
+              }}
+            >
+              <div
+                className="flex h-8 shrink-0 items-center justify-between border-b px-2.5"
+                style={{ borderColor: "var(--border-subtle)" }}
+              >
+                <span className="text-[11px] font-medium" style={{ color: "var(--text-primary)" }}>
+                  Objects ({storedObjects.length + BUILT_IN_OBJECTS.length})
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={openImagePicker}
+                    className="flex h-5 items-center gap-1 rounded px-1.5 text-[10px] font-medium"
+                    style={{
+                      backgroundColor: "var(--accent-soft)",
+                      color: "var(--accent-text)",
+                    }}
+                  >
+                    <Upload size={10} strokeWidth={1.6} />
+                    <span>Upload</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Close objects library"
+                    onClick={() => setObjectsOpen(false)}
+                    className="flex h-5 w-5 items-center justify-center rounded"
+                    style={{ color: "var(--text-muted)" }}
+                  >
+                    <X size={12} strokeWidth={1.5} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-2">
+                {storedObjects.length > 0 ? (
+                  <div className="mb-2.5">
+                    <div className="mb-1.5 text-[10px] font-medium uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
+                      Uploaded
+                    </div>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {storedObjects.map((item) => (
+                        <div key={item.id} className="group relative">
+                          <button
+                            type="button"
+                            title={`Place ${item.name}`}
+                            onClick={() => placeImageOnCanvas(item.name, item.dataUrl)}
+                            className="flex h-12 w-full items-center justify-center overflow-hidden rounded-md border p-1 transition-colors"
+                            style={{
+                              borderColor: "var(--border-subtle)",
+                              backgroundImage:
+                                "linear-gradient(45deg, rgba(148,163,184,0.16) 25%, transparent 25%, transparent 75%, rgba(148,163,184,0.16) 75%), linear-gradient(45deg, rgba(148,163,184,0.16) 25%, transparent 25%, transparent 75%, rgba(148,163,184,0.16) 75%)",
+                              backgroundSize: "8px 8px",
+                              backgroundPosition: "0 0, 4px 4px",
+                            }}
+                          >
+                            <img
+                              src={item.dataUrl}
+                              alt={item.name}
+                              className="max-h-full max-w-full object-contain"
+                            />
+                          </button>
+                          <button
+                            type="button"
+                            title={`Remove ${item.name}`}
+                            aria-label={`Remove ${item.name}`}
+                            onClick={() => handleDeleteStoredObject(item.id)}
+                            className="absolute -top-1 -right-1 hidden h-4 w-4 items-center justify-center rounded-full border group-hover:flex"
+                            style={{
+                              backgroundColor: "var(--bg-surface)",
+                              borderColor: "var(--border-strong)",
+                              color: "var(--status-danger)",
+                            }}
+                          >
+                            <X size={9} strokeWidth={2} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+
+                <div>
+                  <div className="mb-1.5 text-[10px] font-medium uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
+                    Starter PNGs
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {BUILT_IN_OBJECTS.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        title={`Place ${item.name}`}
+                        onClick={() => placeImageOnCanvas(item.name, item.dataUrl)}
+                        className="flex h-12 w-full flex-col items-center justify-center gap-0.5 rounded-md border p-1 transition-colors hover:border-[#3b82f6]"
+                        style={{
+                          backgroundColor: "var(--bg-surface)",
+                          borderColor: "var(--border-subtle)",
+                        }}
+                      >
+                        <img
+                          src={item.dataUrl}
+                          alt={item.name}
+                          className="h-6 w-6 object-contain"
+                        />
+                        <span
+                          className="w-full truncate text-center text-[9px] leading-none"
+                          style={{ color: "var(--text-muted)" }}
+                        >
+                          {item.name}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          {objectNotice ? (
+            <div
+              role="status"
+              className="pointer-events-none absolute bottom-3 left-3 rounded-lg border px-2.5 py-1 text-[11px]"
+              style={{
+                backgroundColor: "var(--bg-elevated)",
+                borderColor: "var(--border-strong)",
+                color: "var(--text-primary)",
+              }}
+            >
+              {objectNotice}
+            </div>
           ) : null}
 
           {/* On-demand floating Properties / Layers panel (no fixed right sidebar) */}

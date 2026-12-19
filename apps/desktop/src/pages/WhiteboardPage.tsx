@@ -1,6 +1,10 @@
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Plus, X } from "lucide-react";
-import { WhiteboardCanvas, type WhiteboardSceneData } from "@project-canvas/whiteboard";
+import {
+  WhiteboardCanvas,
+  type SyncedToolState,
+  type WhiteboardSceneData,
+} from "@project-canvas/whiteboard";
 import { useAppStore } from "../stores/useAppStore";
 
 export function WhiteboardPage(): React.ReactElement {
@@ -17,6 +21,26 @@ export function WhiteboardPage(): React.ReactElement {
 
   const [editingPageId, setEditingPageId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState("");
+  const [syncedToolState, setSyncedToolState] = useState<SyncedToolState | null>(null);
+
+  // Two-way live tool/color/stroke sync with Screen Annotation overlay
+  useEffect(() => {
+    if (!window.desktopAPI) return;
+    void window.desktopAPI.overlay
+      .getToolState()
+      .then((state) => setSyncedToolState(state))
+      .catch(() => {});
+
+    const unsub = window.desktopAPI.overlay.onToolStateChanged((next) => {
+      setSyncedToolState(next);
+    });
+    return () => unsub();
+  }, []);
+
+  const handleSyncedToolStateChange = useCallback((next: SyncedToolState) => {
+    if (!window.desktopAPI) return;
+    void window.desktopAPI.overlay.setToolState(next);
+  }, []);
 
   const activePage =
     project.pages.find((page) => page.id === activePageId) ?? project.pages[0];
@@ -61,6 +85,8 @@ export function WhiteboardPage(): React.ReactElement {
           theme={theme}
           initialData={activePage.scene as WhiteboardSceneData}
           onSceneChange={handleSceneChange}
+          syncedToolState={syncedToolState}
+          onSyncedToolStateChange={handleSyncedToolStateChange}
         />
       </div>
 
