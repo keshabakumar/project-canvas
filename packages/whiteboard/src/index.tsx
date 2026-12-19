@@ -7,6 +7,7 @@ import {
   ArrowUpToLine,
   BoxSelect,
   Brush,
+  ChevronDown,
   Circle,
   CircleDashed,
   ClipboardPaste,
@@ -369,7 +370,19 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
   const [autoShape, setAutoShape] = useState<boolean>(true);
   const [eraserSize, setEraserSize] = useState<number>(14);
   const [opacity, setOpacity] = useState<number>(1);
-  const [gridStyle, setGridStyle] = useState<GridStyle>(initialData?.gridStyle ?? "dots");
+  const [gridStyle, setGridStyle] = useState<GridStyle>(initialData?.gridStyle ?? "none");
+  const [bgMenuOpen, setBgMenuOpen] = useState<boolean>(false);
+  const bgMenuRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!bgMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (bgMenuRef.current && !bgMenuRef.current.contains(e.target as Node)) {
+        setBgMenuOpen(false);
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => window.removeEventListener("pointerdown", onPointerDown);
+  }, [bgMenuOpen]);
   const [boardColor, setBoardColor] = useState<string>(initialData?.boardColor ?? "");
   const [boardPickerOpen, setBoardPickerOpen] = useState<boolean>(false);
   const [wellPicker, setWellPicker] = useState<"fg" | "bg" | null>(null);
@@ -473,7 +486,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
 
   useEffect(() => {
     setElements(parseInitialElements(initialData));
-    setGridStyle(initialData?.gridStyle ?? "dots");
+    setGridStyle(initialData?.gridStyle ?? "none");
     setBoardColor(initialData?.boardColor ?? "");
     setZoom(initialData?.zoom ?? 1);
     setOffset({ x: initialData?.offsetX ?? 0, y: initialData?.offsetY ?? 0 });
@@ -704,6 +717,24 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
           }
           ctx.stroke();
         }
+      }
+    } else if (gridStyle === "ruled") {
+      // Ruled notebook paper background (horizontal sky-blue lines like lined paper)
+      const step = 34 * zoom;
+      if (step >= 10) {
+        const startY = ((offset.y % step) + step) % step;
+        const isDarkBg = !isBoardTransparent && isDarkHexColor(canvasBg);
+        ctx.strokeStyle = isDarkBg
+          ? "rgba(96, 165, 250, 0.28)"
+          : "rgba(56, 152, 214, 0.45)";
+        ctx.lineWidth = Math.max(1, Math.min(1.5, zoom));
+        ctx.beginPath();
+        for (let y = startY; y < height; y += step) {
+          const py = Math.round(y) + 0.5;
+          ctx.moveTo(0, py);
+          ctx.lineTo(width, py);
+        }
+        ctx.stroke();
       }
     } else if (gridStyle === "ruler") {
       // Engineering graph paper background (minor + major world-space lines)
@@ -1250,6 +1281,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
         if (canvasMenu) setCanvasMenu(null);
         if (toolMenu) setToolMenu(null);
         else if (objectsOpen) setObjectsOpen(false);
+        else if (bgMenuOpen) setBgMenuOpen(false);
         return;
       }
       const map: Record<string, CanvasTool> = {
@@ -1286,6 +1318,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     handleRedo,
     handleUndo,
     nudgeSelection,
+    bgMenuOpen,
     objectsOpen,
     pasteClipboard,
     resetColors,
@@ -1997,34 +2030,109 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
         </div>
 
         <div className="flex items-center gap-1">
-          <div
-            className="flex rounded border p-0.5 text-[10px]"
-            style={{ borderColor: "var(--border-subtle)", backgroundColor: "var(--bg-elevated)" }}
-          >
-            {(
-              [
-                { id: "dots", label: "Dots" },
-                { id: "lines", label: "Lines" },
-                { id: "none", label: "Plain" },
-                { id: "ruler", label: "Ruler" },
-              ] as const
-            ).map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  setGridStyle(item.id);
-                  schedulePersist(elements, item.id, zoom, offset);
-                }}
-                className="h-[18px] rounded px-1.5 leading-none"
+          {/* Background pattern dropdown (Plain default, Ruled notebook lines, Dots, Grid, Ruler) */}
+          <div ref={bgMenuRef} className="relative">
+            <button
+              type="button"
+              aria-label="Background pattern"
+              aria-haspopup="menu"
+              aria-expanded={bgMenuOpen}
+              onClick={() => {
+                setBgMenuOpen((o) => !o);
+                setBoardPickerOpen(false);
+              }}
+              className="flex h-6 items-center gap-1 rounded border px-1.5 text-[10.5px] font-medium"
+              style={{
+                borderColor: bgMenuOpen ? "var(--accent)" : "var(--border-subtle)",
+                backgroundColor: "var(--bg-surface)",
+                color: "var(--text-primary)",
+              }}
+            >
+              <span>
+                {gridStyle === "none"
+                  ? "Plain"
+                  : gridStyle === "ruled"
+                    ? "Ruled"
+                    : gridStyle === "dots"
+                      ? "Dots"
+                      : gridStyle === "lines"
+                        ? "Grid"
+                        : "Ruler"}
+              </span>
+              <ChevronDown size={11} strokeWidth={1.6} style={{ color: "var(--text-muted)" }} />
+            </button>
+
+            {bgMenuOpen ? (
+              <div
+                role="menu"
+                aria-label="Select background pattern"
+                className="absolute top-7 right-0 z-50 w-40 rounded-lg border p-1 shadow-xl"
                 style={{
-                  backgroundColor: gridStyle === item.id ? "var(--bg-surface)" : "transparent",
-                  color: gridStyle === item.id ? "var(--text-primary)" : "var(--text-muted)",
+                  backgroundColor: "var(--bg-sidebar)",
+                  borderColor: "var(--border-strong)",
                 }}
               >
-                {item.label}
-              </button>
-            ))}
+                {(
+                  [
+                    { id: "none", label: "Plain", hint: "Blank canvas" },
+                    { id: "ruled", label: "Ruled", hint: "Lined notebook" },
+                    { id: "dots", label: "Dots", hint: "Dot matrix" },
+                    { id: "lines", label: "Grid", hint: "Square grid" },
+                    { id: "ruler", label: "Ruler", hint: "Scale & graph" },
+                  ] as const
+                ).map((item) => {
+                  const active = gridStyle === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setGridStyle(item.id);
+                        setBgMenuOpen(false);
+                        schedulePersist(elements, item.id, zoom, offset);
+                      }}
+                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[11px] transition-colors"
+                      style={{
+                        backgroundColor: active ? "var(--accent-soft)" : "transparent",
+                        color: active ? "var(--accent-text)" : "var(--text-primary)",
+                      }}
+                    >
+                      {/* Mini visual preview swatch */}
+                      <span
+                        className="h-4 w-5 shrink-0 rounded-[3px] border"
+                        style={{
+                          borderColor: active ? "var(--accent)" : "var(--border-subtle)",
+                          backgroundColor: "var(--bg-surface)",
+                          backgroundImage:
+                            item.id === "ruled"
+                              ? "repeating-linear-gradient(to bottom, transparent 0 4px, rgba(56,152,214,0.75) 4px 5px)"
+                              : item.id === "dots"
+                                ? "radial-gradient(circle, currentColor 0.8px, transparent 0.8px)"
+                                : item.id === "lines"
+                                  ? "linear-gradient(to right, rgba(148,163,184,0.45) 1px, transparent 1px), linear-gradient(to bottom, rgba(148,163,184,0.45) 1px, transparent 1px)"
+                                  : item.id === "ruler"
+                                    ? "linear-gradient(to right, rgba(59,130,246,0.5) 1px, transparent 1px), linear-gradient(to bottom, rgba(59,130,246,0.5) 1px, transparent 1px)"
+                                    : undefined,
+                          backgroundSize:
+                            item.id === "dots"
+                              ? "5px 5px"
+                              : item.id === "lines" || item.id === "ruler"
+                                ? "6px 6px"
+                                : undefined,
+                        }}
+                      />
+                      <span className="flex flex-col leading-tight">
+                        <span className="font-medium">{item.label}</span>
+                        <span className="text-[9px]" style={{ color: "var(--text-muted)" }}>
+                          {item.hint}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
           </div>
 
           {/* Board Background Color Picker */}

@@ -62,7 +62,7 @@ export function createEmptyPage(name: string, orderIndex: number): ProjectPage {
     engine: "canvas",
     scene: {
       elements: [],
-      gridStyle: "dots",
+      gridStyle: "none",
       zoom: 1,
       offsetX: 0,
       offsetY: 0,
