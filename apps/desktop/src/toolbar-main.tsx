@@ -345,8 +345,11 @@ function QuickToolbarApp(): React.ReactElement {
           ref={colorInputRef}
           type="color"
           aria-label="Custom ink color"
-          className="hidden"
-          value={toolState.color === "transparent" ? "#ef4444" : toolState.color}
+          className="sr-only"
+          value={/^#[0-9a-f]{6}$/i.test(toolState.color) ? toolState.color : "#ef4444"}
+          onInput={(e) => {
+            updateTool({ color: (e.target as HTMLInputElement).value });
+          }}
           onChange={(e) => {
             updateTool({ color: e.target.value });
             setOpenPopover("none");

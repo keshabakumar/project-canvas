@@ -146,8 +146,16 @@ export function registerIpcHandlers(
     overlayManager.sendAction(OverlayActionSchema.parse(rawAction));
   });
 
-  ipcMain.handle(IPC_CHANNELS.overlaySetToolState, (_event, rawState: unknown) => {
-    return overlayManager.setToolState(OverlayToolStateSchema.parse(rawState));
+  ipcMain.handle(IPC_CHANNELS.overlaySetToolState, (event, rawState: unknown) => {
+    const next = overlayManager.setToolState(
+      OverlayToolStateSchema.parse(rawState),
+      event.sender.id,
+    );
+    const mainWindow = getMainWindow();
+    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.id !== event.sender.id) {
+      mainWindow.webContents.send(IPC_CHANNELS.overlayToolStateChanged, next);
+    }
+    return next;
   });
 
   ipcMain.handle(IPC_CHANNELS.overlayGetToolState, () => {

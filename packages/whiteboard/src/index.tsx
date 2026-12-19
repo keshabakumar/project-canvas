@@ -517,6 +517,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
       color: syncedToolState.color,
       strokeWidth: syncedToolState.strokeWidth,
       autoShape: syncedToolState.autoShape ?? true,
+      borderRadius: syncedToolState.borderRadius ?? rectRadius,
     });
 
     if (!prevReceived) {
@@ -1014,9 +1015,19 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
   const swapColors = useCallback(() => {
     const prevStroke = stroke;
     const prevFill = fill;
-    setStroke(prevFill === "transparent" ? defaultStroke : prevFill);
-    setFill(prevStroke);
-  }, [defaultStroke, fill, stroke]);
+    const nextStroke = prevFill === "transparent" ? defaultStroke : prevFill;
+    const nextFill = prevStroke;
+    setStroke(nextStroke);
+    setFill(nextFill);
+    if (selectedIds.length > 0) {
+      const set = new Set(selectedIds);
+      commitElements((prev) =>
+        prev.map((el) =>
+          set.has(el.id) && !el.locked ? { ...el, stroke: nextStroke, fill: nextFill } : el,
+        ),
+      );
+    }
+  }, [commitElements, defaultStroke, fill, selectedIds, stroke]);
 
   const resetColors = useCallback(() => {
     setStroke(defaultStroke);
@@ -1848,6 +1859,14 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     commitElements((prev) => prev.map((el) => (el.id === id ? { ...el, ...patch } : el)));
   };
 
+  const updateSelectedElements = (patch: Partial<CanvasElement>) => {
+    if (selectedIds.length === 0) return;
+    const set = new Set(selectedIds);
+    commitElements((prev) =>
+      prev.map((el) => (set.has(el.id) && !el.locked ? { ...el, ...patch } : el)),
+    );
+  };
+
   const reorderLayer = (id: string, direction: "up" | "down") => {
     commitElements((prev) => {
       const idx = prev.findIndex((el) => el.id === id);
@@ -1939,19 +1958,24 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
         ref={fgInputRef}
         type="color"
         aria-label="Foreground stroke color"
-        className="hidden"
-        value={stroke === "transparent" ? defaultStroke : stroke}
+        className="sr-only"
+        value={/^#[0-9a-f]{6}$/i.test(stroke) ? stroke : defaultStroke}
+        onInput={(e) => {
+          const val = (e.target as HTMLInputElement).value;
+          setStroke(val);
+          updateSelectedElements({ stroke: val });
+        }}
         onChange={(e) => {
           setStroke(e.target.value);
-          if (selectedElement) updateElementById(selectedElement.id, { stroke: e.target.value });
+          updateSelectedElements({ stroke: e.target.value });
         }}
       />
       <input
         ref={boardInputRef}
         type="color"
         aria-label="Custom board color"
-        className="hidden"
-        value={isBoardTransparent ? defaultBoardBg : canvasBg}
+        className="sr-only"
+        value={/^#[0-9a-f]{6}$/i.test(canvasBg) ? canvasBg : defaultBoardBg}
         onChange={(e) => {
           const val = e.target.value;
           setBoardColor(val);
@@ -1963,11 +1987,16 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
         ref={bgInputRef}
         type="color"
         aria-label="Background fill color"
-        className="hidden"
-        value={fill === "transparent" ? "#3b82f6" : fill}
+        className="sr-only"
+        value={/^#[0-9a-f]{6}$/i.test(fill) ? fill : "#3b82f6"}
+        onInput={(e) => {
+          const val = (e.target as HTMLInputElement).value;
+          setFill(val);
+          updateSelectedElements({ fill: val });
+        }}
         onChange={(e) => {
           setFill(e.target.value);
-          if (selectedElement) updateElementById(selectedElement.id, { fill: e.target.value });
+          updateSelectedElements({ fill: e.target.value });
         }}
       />
       <input
@@ -2597,10 +2626,10 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                 onClick={() => {
                   if (wellPicker === "fg") {
                     setStroke("transparent");
-                    if (selectedElement) updateElementById(selectedElement.id, { stroke: "transparent" });
+                    updateSelectedElements({ stroke: "transparent" });
                   } else {
                     setFill("transparent");
-                    if (selectedElement) updateElementById(selectedElement.id, { fill: "transparent" });
+                    updateSelectedElements({ fill: "transparent" });
                   }
                   setWellPicker(null);
                 }}
@@ -2638,10 +2667,10 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                       onClick={() => {
                         if (wellPicker === "fg") {
                           setStroke(swatch);
-                          if (selectedElement) updateElementById(selectedElement.id, { stroke: swatch });
+                          updateSelectedElements({ stroke: swatch });
                         } else {
                           setFill(swatch);
-                          if (selectedElement) updateElementById(selectedElement.id, { fill: swatch });
+                          updateSelectedElements({ fill: swatch });
                         }
                         setWellPicker(null);
                       }}
@@ -2674,7 +2703,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                   onChange={(e) => {
                     const val = Number(e.target.value);
                     setOpacity(val);
-                    if (selectedElement) updateElementById(selectedElement.id, { opacity: val });
+                    updateSelectedElements({ opacity: val });
                   }}
                   className="w-full accent-[#3b82f6]"
                 />
@@ -2993,8 +3022,17 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
               {openPanel === "properties" ? (
               <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-4">
                 <div>
-                  <div className="mb-2 text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
-                    Stroke color
+                  <div className="mb-2 flex items-center justify-between text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
+                    <span>Stroke color</span>
+                    <button
+                      type="button"
+                      title="Custom stroke color"
+                      onClick={() => fgInputRef.current?.click()}
+                      className="text-[10px] font-medium"
+                      style={{ color: "var(--accent-text)" }}
+                    >
+                      Custom…
+                    </button>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {STROKE_PALETTE.map((swatch) => (
@@ -3004,7 +3042,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                         title={swatch === "transparent" ? "Transparent stroke" : swatch}
                         onClick={() => {
                           setStroke(swatch);
-                          if (selectedElement) updateElementById(selectedElement.id, { stroke: swatch });
+                          updateSelectedElements({ stroke: swatch });
                         }}
                         className="flex h-6 w-6 items-center justify-center rounded-md border"
                         style={{
@@ -3029,8 +3067,17 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                 </div>
 
                 <div>
-                  <div className="mb-2 text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
-                    Fill
+                  <div className="mb-2 flex items-center justify-between text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
+                    <span>Fill</span>
+                    <button
+                      type="button"
+                      title="Custom fill color"
+                      onClick={() => bgInputRef.current?.click()}
+                      className="text-[10px] font-medium"
+                      style={{ color: "var(--accent-text)" }}
+                    >
+                      Custom…
+                    </button>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {FILL_PALETTE.map((swatch) => (
@@ -3039,7 +3086,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                         type="button"
                         onClick={() => {
                           setFill(swatch);
-                          if (selectedElement) updateElementById(selectedElement.id, { fill: swatch });
+                          updateSelectedElements({ fill: swatch });
                         }}
                         className="flex h-6 w-6 items-center justify-center rounded-md border"
                         style={{
@@ -3074,7 +3121,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                           type="button"
                           onClick={() => {
                             setStrokeWidth(w);
-                            if (selectedElement) updateElementById(selectedElement.id, { strokeWidth: w });
+                            updateSelectedElements({ strokeWidth: w });
                           }}
                           className="flex h-7 flex-1 items-center justify-center rounded-md border text-[11px] tabular-nums"
                           style={{
@@ -3108,7 +3155,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                     onChange={(e) => {
                       const val = Number(e.target.value);
                       setOpacity(val);
-                      if (selectedElement) updateElementById(selectedElement.id, { opacity: val });
+                      updateSelectedElements({ opacity: val });
                     }}
                     className="w-full accent-[#3b82f6]"
                   />
@@ -4032,7 +4079,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                     onChange={(e) => {
                       const val = Number(e.target.value);
                       setStrokeWidth(val);
-                      if (selectedElement) updateElementById(selectedElement.id, { strokeWidth: val });
+                      updateSelectedElements({ strokeWidth: val });
                     }}
                     className="w-full accent-[#3b82f6]"
                   />
@@ -4061,7 +4108,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                         type="button"
                         onClick={() => {
                           setStrokeWidth(w);
-                          if (selectedElement) updateElementById(selectedElement.id, { strokeWidth: w });
+                          updateSelectedElements({ strokeWidth: w });
                         }}
                         className="h-6 flex-1 rounded border text-[10px] tabular-nums"
                         style={{
@@ -4095,7 +4142,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                   onChange={(e) => {
                     const val = Number(e.target.value);
                     setOpacity(val);
-                    if (selectedElement) updateElementById(selectedElement.id, { opacity: val });
+                    updateSelectedElements({ opacity: val });
                   }}
                   className="w-full accent-[#3b82f6]"
                 />
@@ -4114,7 +4161,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                       title={swatch === "transparent" ? "Transparent stroke" : swatch}
                       onClick={() => {
                         setStroke(swatch);
-                        if (selectedElement) updateElementById(selectedElement.id, { stroke: swatch });
+                        updateSelectedElements({ stroke: swatch });
                       }}
                       className="flex h-6 w-6 items-center justify-center rounded-md border"
                       style={{
@@ -4209,7 +4256,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                         type="button"
                         onClick={() => {
                           setFill(swatch);
-                          if (selectedElement) updateElementById(selectedElement.id, { fill: swatch });
+                          updateSelectedElements({ fill: swatch });
                         }}
                         className="flex h-6 w-6 items-center justify-center rounded-md border"
                         style={{

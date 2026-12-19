@@ -504,10 +504,10 @@ export class OverlayManager {
     this.adapter.raiseToolbar(win);
   }
 
-  setToolState(next: OverlayToolState): OverlayToolState {
+  setToolState(next: OverlayToolState, senderWebContentsId?: number): OverlayToolState {
     this.toolState = next;
     for (const win of [this.overlayWindow, this.toolbarWindow]) {
-      if (win && !win.isDestroyed()) {
+      if (win && !win.isDestroyed() && win.webContents.id !== senderWebContentsId) {
         win.webContents.send(IPC_CHANNELS.overlayToolStateChanged, next);
       }
     }
