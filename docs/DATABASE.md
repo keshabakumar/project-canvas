@@ -2,7 +2,7 @@
 
 ## Native Project Archive (`.pcanvas`)
 
-ZIP-based container stored locally:
+Portable ZIP-based container (`fflate`) stored locally:
 
 ```text
 my-project.pcanvas
@@ -22,9 +22,10 @@ my-project.pcanvas
 
 ### Crash Safety
 
-- Maintain a separate autosave journal / recovery snapshot outside the archive being saved.
+- Maintain a separate autosave journal / recovery snapshot outside the archive being saved (`autosave-manager.ts`).
 - Write updates via temp file + atomic rename so a crash during save never destroys the last valid project file.
 - Persist page documents periodically rather than writing individual pointer events.
+- Legacy JSON `.pcanvas` files remain readable via fallback decoding in `packages/project-storage`.
 
 ## SQLite Metadata Tables
 
@@ -43,44 +44,14 @@ Large binary assets live on disk or inside `.pcanvas`; SQLite holds metadata, in
 | `settings` | `key`, `value` |
 | `recent_projects` | `project_id`, `last_opened_at` |
 
-*Engine note:* `better-sqlite3` requires native ABI rebuilds per Electron version and target platform. Verify compatibility before locking the dependency.
+*Engine note:* Project Canvas uses Node.js built-in **`node:sqlite`** in WAL mode — zero native ABI rebuilds across Electron versions or operating systems.
 
-## Shared Object Contracts
+## Whiteboard Element Model
 
-```ts
-type DrawingObject = {
-  id: string;
-  type:
-    | "freehand"
-    | "rectangle"
-    | "ellipse"
-    | "line"
-    | "arrow"
-    | "text"
-    | "image"
-    | "network-device";
-  position: { x: number; y: number };
-  rotation: number;
-  style: {
-    stroke: string;
-    fill?: string;
-    strokeWidth: number;
-    opacity: number;
-  };
-  layerId: string;
-  metadata?: Record<string, unknown>;
-};
+Elements stored in `packages/whiteboard/src/engine.ts` (`CanvasElement`) support:
 
-type NetworkDeviceMetadata = {
-  vendor?: string;
-  model?: string;
-  hostname?: string;
-  deviceType: string;
-  interfaces?: Array<{
-    name: string;
-    ipAddress?: string;
-    vlan?: number;
-    description?: string;
-  }>;
-};
-```
+- **Types:** `pen`, `marker`, `line`, `arrow`, `rect`, `round-rect` *(legacy)*, `ellipse`, `diamond` *(legacy)*, `text`, `sticky`, `image`, `polygon` (from Auto-Shape recognition)
+- **Transform:** `x`, `y`, `w`, `h`, `rotation` (degrees, with `Shift` `15°` snapping)
+- **Shape geometry:** `borderRadius` (`0–64px` for rectangles, clamped on SVG export)
+- **Style:** `stroke` (hex or `"transparent"`), `fill` (hex or `"transparent"`), `strokeWidth`, `opacity` (`0–1`)
+- **Organization:** `layerId` / ordering, `locked`, `hidden`, `points`, `text`, `dataUrl`

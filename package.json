@@ -3,7 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "packageManager": "pnpm@10.34.10",
-  "description": "Local-first, cross-platform desktop visual productivity application",
+  "description": "Local-first desktop whiteboard, transparent screen annotation overlay, PDF markup, presentation stage, and screen recorder",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/keshabakumar/project-canvas.git"
+  },
+  "homepage": "https://github.com/keshabakumar/project-canvas#readme",
+  "bugs": {
+    "url": "https://github.com/keshabakumar/project-canvas/issues"
+  },
   "engines": {
     "node": ">=22.0.0",
     "pnpm": ">=9.0.0"

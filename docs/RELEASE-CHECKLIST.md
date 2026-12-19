@@ -6,20 +6,22 @@ This checklist tracks what is **implemented in code** vs. what requires **extern
 
 - [x] Monorepo architecture (`pnpm` workspaces + `Turborepo`)
 - [x] Electron main/preload/renderer separation (`contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, strict CSP)
-- [x] Dark charcoal default + light theme shell across all 10 navigation views
-- [x] Multi-page `@excalidraw/excalidraw` whiteboard (add / inline rename / delete pages)
+- [x] Compact `36px` top menu/nav bar with dark charcoal default + light theme across all 8 navigation routes and direct `Annotate` on/off toggle
+- [x] Custom HTML5 Canvas Whiteboard Studio (no Excalidraw) with single-column `42px` Photoshop-style toolbox, multi-page tabs, on-demand `Properties` & `Layers` popovers, and right-click context/tool menus
+- [x] Rectangle & Circle shapes with adjustable rectangle corner radius (`0–64px`), element rotation (`Shift` `15°` snap), Box & Circle selection, floating selection pill, and draw-and-hold Auto-Shape recognition (`~0.6s`)
+- [x] Board color presets + checkerboard `Transparent` board, separate `Transparent` stroke/fill toggle + opacity slider, and alpha-transparent PNG/SVG export
+- [x] Persistent PNG Objects library (12 built-in offline stamps + custom uploads)
 - [x] Portable ZIP `.pcanvas` archive format (`fflate`) with schema v1 validation & legacy JSON compatibility
-- [x] Built-in SQLite metadata index (`node:sqlite`, WAL mode, all 10 blueprint tables)
+- [x] Built-in SQLite metadata index (`node:sqlite`, WAL mode, 10 metadata tables)
 - [x] Debounced crash-safe autosave recovery journal + Restore/Discard banner
-- [x] Separate always-on-top Quick Toolbar window + transparent overlay window + 4-state machine
-- [x] Undo-after-clear annotation restoration & global shortcuts (`Ctrl+Shift+A`, `Ctrl+Shift+X`, `Ctrl+Shift+F`)
+- [x] Categorized floating annotation pill (`298×35px`) with auto horizontal↔vertical edge docking, multi-display drag/selector, 5 grouped popovers (`draw`, `shapes`, `color`, `actions`, `displays`), direct **Open Whiteboard** button, and live two-way tool sync
+- [x] 4-state overlay machine (`inactive`, `drawing`, `click-through`, `frozen`), undo-after-clear, and global shortcuts (`Ctrl+Shift+A`, `Ctrl+Shift+X`, `Ctrl+Shift+F`, temporary `Esc`)
 - [x] Full-screen & HiDPI-clamped region PNG screenshot capture + freeze-screen mode
-- [x] PDF workspace (`pdfjs-dist` rendering + normalized annotation layer + `pdf-lib` export)
-- [x] Network topology toolkit (device catalog, IP/VLAN inspector, starter templates, SVG/JSON export)
-- [x] Presentation mode (frame strip, keyboard navigation, laser pointer, spotlight, fullscreen)
-- [x] Screen & microphone recording (`desktopCapturer` + `MediaRecorder` + disk-backed chunk streaming + SQLite library + FFmpeg PATH detection)
+- [x] PDF workspace (drag-drop, `pdfjs-dist` rendering, Pen/Highlighter/Eraser, `pdf-lib` export)
+- [x] Presentation mode (live DPR-scaled Whiteboard canvas slides, frame strip, keyboard navigation, laser pointer, spotlight, fullscreen)
+- [x] Screen & microphone recording (`desktopCapturer` + `MediaRecorder` + source refresh + disk-backed chunk streaming + SQLite library + FFmpeg PATH detection)
 - [x] Local LAN collaboration host (`apps/server`: Yjs + WebSocket + timing-safe room token auth + disk persistence)
-- [x] GitHub Actions CI workflow (`.github/workflows/ci.yml`)
+- [x] Unit test suite (`49/49` passing across `9` test files) & GitHub Actions CI workflow (`.github/workflows/ci.yml`)
 - [x] `electron-builder.yml` targets configured for Windows (`nsis`, `portable`), macOS (`dmg`, `zip`), and Linux (`AppImage`, `deb`)
 
 ## External / Manual Release Items (Cannot Be Automated Here)
