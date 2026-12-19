@@ -212,6 +212,7 @@ export const OverlayToolStateSchema = z.object({
   color: z.string().min(4).max(32),
   strokeWidth: z.number().min(1).max(32),
   autoShape: z.boolean().optional(),
+  borderRadius: z.number().min(0).max(64).optional(),
 });
 export type OverlayToolState = z.infer<typeof OverlayToolStateSchema>;
 
@@ -224,7 +225,14 @@ export type ToolbarOrientation = z.infer<typeof ToolbarOrientationSchema>;
 export const ToolbarDockEdgeSchema = z.enum(["top", "bottom", "left", "right"]);
 export type ToolbarDockEdge = z.infer<typeof ToolbarDockEdgeSchema>;
 
-export const ToolbarPopoverSchema = z.enum(["none", "color", "displays"]);
+export const ToolbarPopoverSchema = z.enum([
+  "none",
+  "draw",
+  "shapes",
+  "color",
+  "actions",
+  "displays",
+]);
 export type ToolbarPopover = z.infer<typeof ToolbarPopoverSchema>;
 
 export function resolveToolbarDockState(
@@ -315,6 +323,8 @@ export const IPC_CHANNELS = {
   overlayGetToolbarDock: "overlay:get-toolbar-dock",
   overlayToolbarDockChanged: "overlay:toolbar-dock-changed",
   overlaySetToolbarPopover: "overlay:set-toolbar-popover",
+  overlayOpenWhiteboard: "overlay:open-whiteboard",
+  overlayNavigateWhiteboard: "overlay:navigate-whiteboard",
   overlayClear: "overlay:clear",
   overlayAction: "overlay:action",
   overlayActionRequested: "overlay:action-requested",
@@ -365,6 +375,8 @@ export interface DesktopAPI {
     getActiveDisplayId(): Promise<number | null>;
     getToolbarDock(): Promise<ToolbarDockState>;
     setToolbarPopover(popover: ToolbarPopover): Promise<void>;
+    openWhiteboard(): Promise<void>;
+    onNavigateWhiteboard(callback: () => void): () => void;
     clear(): Promise<void>;
     sendAction(action: OverlayAction): Promise<void>;
     setToolState(state: OverlayToolState): Promise<OverlayToolState>;

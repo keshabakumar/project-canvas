@@ -14,8 +14,8 @@ import {
 import { createOverlayAdapter, type OverlayAdapter } from "../platform/overlay-adapter";
 
 const TOOLBAR_THICKNESS = 44;
-const TOOLBAR_LENGTH_SINGLE = 602;
-const TOOLBAR_LENGTH_MULTI = 636;
+const TOOLBAR_LENGTH_SINGLE = 338;
+const TOOLBAR_LENGTH_MULTI = 370;
 const TOOLBAR_EDGE_MARGIN = 14;
 
 export interface WindowTarget {
@@ -39,6 +39,7 @@ export class OverlayManager {
     color: "#ef4444",
     strokeWidth: 3.5,
     autoShape: true,
+    borderRadius: 0,
   };
   private readonly adapter: OverlayAdapter;
   private readonly listeners = new Set<(state: OverlayState) => void>();
@@ -465,8 +466,26 @@ export class OverlayManager {
 
     const display = screen.getDisplayMatching(base);
     const displayCount = Math.max(2, screen.getAllDisplays().length);
-    const extraHeight = popover === "color" ? 118 : Math.min(220, displayCount * 34 + 18);
-    const extraWidth = popover === "color" ? 136 : 186;
+    const extraHeight =
+      popover === "color"
+        ? 118
+        : popover === "draw"
+          ? 92
+          : popover === "shapes"
+            ? 106
+            : popover === "actions"
+              ? 124
+              : Math.min(220, displayCount * 34 + 18);
+    const extraWidth =
+      popover === "color"
+        ? 144
+        : popover === "draw"
+          ? 168
+          : popover === "shapes"
+            ? 164
+            : popover === "actions"
+              ? 160
+              : 186;
 
     const next: Electron.Rectangle = { ...base };
     if (this.toolbarDock.orientation === "horizontal") {

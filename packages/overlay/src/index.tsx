@@ -21,6 +21,7 @@ export interface OverlayCanvasProps {
   color: string;
   strokeWidth: number;
   autoShape?: boolean;
+  borderRadius?: number;
   disabled?: boolean;
   className?: string;
   onStrokesChange?: (count: number) => void;
@@ -100,7 +101,14 @@ function renderStroke(ctx: CanvasRenderingContext2D, stroke: AnnotationStroke): 
     ctx.lineTo(last.x, last.y);
     ctx.stroke();
   } else if (stroke.tool === "rect") {
-    ctx.strokeRect(first.x, first.y, last.x - first.x, last.y - first.y);
+    const x = Math.min(first.x, last.x);
+    const y = Math.min(first.y, last.y);
+    const w = Math.abs(last.x - first.x);
+    const h = Math.abs(last.y - first.y);
+    const r = Math.max(0, Math.min(stroke.sharp ? 0 : (stroke.width > 0 ? (stroke as { borderRadius?: number }).borderRadius ?? 0 : 0), Math.min(w, h) / 2));
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, r);
+    ctx.stroke();
   } else if (stroke.tool === "round-rect") {
     const x = Math.min(first.x, last.x);
     const y = Math.min(first.y, last.y);
@@ -166,7 +174,7 @@ function renderStroke(ctx: CanvasRenderingContext2D, stroke: AnnotationStroke): 
 
 export const OverlayCanvas = React.forwardRef<OverlayCanvasHandle, OverlayCanvasProps>(
   function OverlayCanvas(
-    { tool, color, strokeWidth, autoShape = true, disabled = false, className, onStrokesChange },
+    { tool, color, strokeWidth, autoShape = true, borderRadius = 0, disabled = false, className, onStrokesChange },
     ref,
   ) {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -354,6 +362,7 @@ export const OverlayCanvas = React.forwardRef<OverlayCanvasHandle, OverlayCanvas
         width: isHighlighter ? strokeWidth * 3.5 : strokeWidth,
         opacity: isHighlighter ? 0.32 : 1,
         points: [pt],
+        ...(tool === "rect" ? ({ borderRadius } as Partial<AnnotationStroke>) : {}),
       };
       redraw(strokes, activeStrokeRef.current);
     };

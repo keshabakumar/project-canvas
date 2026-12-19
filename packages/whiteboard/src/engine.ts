@@ -53,6 +53,7 @@ export interface CanvasElement {
   visible?: boolean;
   locked?: boolean;
   rotation?: number; // degrees around element center
+  borderRadius?: number; // corner radius for rect elements
   points?: CanvasPoint[];
   sharp?: boolean;
   text?: string;
@@ -494,7 +495,12 @@ export function exportSceneToSvg(
         }
       } else if (el.type === "rect" || el.type === "round-rect" || el.type === "sticky") {
         const b = getElementBounds(el);
-        const rx = el.type === "round-rect" ? 18 : el.type === "sticky" ? 6 : 2;
+        const rx =
+          el.type === "round-rect"
+            ? 18
+            : el.type === "sticky"
+              ? 6
+              : Math.max(0, Math.min(el.borderRadius ?? 2, Math.min(b.width, b.height) / 2));
         const fill = el.type === "sticky" ? el.fill || "rgba(245, 158, 11, 0.22)" : el.fill;
         inner = `<rect x="${b.x}" y="${b.y}" width="${b.width}" height="${b.height}" rx="${rx}" fill="${escapeXml(fill)}" stroke="${escapeXml(el.stroke)}" stroke-width="${el.strokeWidth}" opacity="${el.opacity}" />`;
         if (el.type === "sticky" && el.text) {

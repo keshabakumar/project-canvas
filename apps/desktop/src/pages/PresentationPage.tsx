@@ -116,7 +116,12 @@ function renderSlideToCanvas(
       }
     } else if (el.type === "rect" || el.type === "round-rect" || el.type === "sticky") {
       const b = getElementBounds(el);
-      const radius = el.type === "round-rect" ? 18 : el.type === "sticky" ? 6 : 2;
+      const radius =
+        el.type === "round-rect"
+          ? 18
+          : el.type === "sticky"
+            ? 6
+            : Math.max(0, Math.min(el.borderRadius ?? 2, Math.min(b.width, b.height) / 2));
       ctx.beginPath();
       ctx.roundRect(b.x, b.y, b.width, b.height, radius);
       if (el.type === "sticky") {

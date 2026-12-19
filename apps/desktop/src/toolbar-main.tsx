@@ -4,13 +4,13 @@ import {
   Camera,
   Check,
   Circle,
-  Diamond,
   Eraser,
   GripHorizontal,
   GripVertical,
   Highlighter,
   Minus,
   Monitor,
+  MoreHorizontal,
   MousePointer2,
   MoveUpRight,
   PenTool,
@@ -19,6 +19,7 @@ import {
   RotateCw,
   Snowflake,
   Square,
+  SquarePen,
   StickyNote,
   Trash2,
   Type,
@@ -39,7 +40,7 @@ import type {
 } from "@project-canvas/shared-types";
 import "./styles/index.css";
 
-const TOOLS: Array<{
+const DRAW_TOOLS: Array<{
   id: AnnotationTool;
   label: string;
   icon: React.ComponentType<{ size?: number; strokeWidth?: number }>;
@@ -48,13 +49,17 @@ const TOOLS: Array<{
   { id: "highlighter", label: "Highlighter", icon: Highlighter },
   { id: "line", label: "Line", icon: Minus },
   { id: "arrow", label: "Arrow", icon: MoveUpRight },
-  { id: "rect", label: "Rectangle", icon: Square },
-  { id: "round-rect", label: "Rounded Rect", icon: Square },
-  { id: "ellipse", label: "Ellipse", icon: Circle },
-  { id: "diamond", label: "Diamond", icon: Diamond },
   { id: "text", label: "Text", icon: Type },
   { id: "sticky", label: "Sticky Note", icon: StickyNote },
-  { id: "eraser", label: "Eraser", icon: Eraser },
+];
+
+const SHAPE_TOOLS: Array<{
+  id: AnnotationTool;
+  label: string;
+  icon: React.ComponentType<{ size?: number; strokeWidth?: number }>;
+}> = [
+  { id: "rect", label: "Rectangle", icon: Square },
+  { id: "ellipse", label: "Circle", icon: Circle },
 ];
 
 const NO_DRAG: React.CSSProperties = {
@@ -68,6 +73,7 @@ function QuickToolbarApp(): React.ReactElement {
     color: ANNOTATION_COLORS[0],
     strokeWidth: 3.5,
     autoShape: true,
+    borderRadius: 0,
   });
   const [dock, setDock] = useState<ToolbarDockState>({
     orientation: "horizontal",
@@ -146,12 +152,30 @@ function QuickToolbarApp(): React.ReactElement {
     setOpenPopover("none");
   };
 
+  const pickTool = (id: AnnotationTool) => {
+    updateTool({ tool: id });
+    if (isClickThrough) {
+      void window.desktopAPI?.overlay.setClickThrough(false);
+    }
+    setOpenPopover("none");
+  };
+
   const activeDisplayIndex = Math.max(
     0,
     displays.findIndex((d) => d.id === activeDisplayId),
   );
 
-  // Align bar flush against the docked edge so popovers grow strictly inward toward the screen
+  const isDrawActive =
+    !isClickThrough && DRAW_TOOLS.some((t) => t.id === toolState.tool);
+  const isShapeActive =
+    !isClickThrough && SHAPE_TOOLS.some((t) => t.id === toolState.tool);
+  const activeDrawIcon =
+    DRAW_TOOLS.find((t) => t.id === toolState.tool)?.icon ?? PenTool;
+  const activeShapeIcon =
+    SHAPE_TOOLS.find((t) => t.id === toolState.tool)?.icon ?? Square;
+  const DrawIcon = activeDrawIcon;
+  const ShapeIcon = activeShapeIcon;
+
   const containerClass = isVertical
     ? dock.edge === "left"
       ? "flex-row items-center justify-start"
@@ -162,14 +186,21 @@ function QuickToolbarApp(): React.ReactElement {
 
   const dividerClass = isVertical ? "my-0.5 h-px w-5 shrink-0" : "mx-0.5 h-4 w-px shrink-0";
   const btnClass =
-    "flex h-[24px] w-[24px] shrink-0 items-center justify-center rounded-md transition-colors";
+    "relative flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-md transition-colors";
+
+  const popoverSurface: React.CSSProperties = {
+    ...NO_DRAG,
+    backgroundColor: "rgba(20, 22, 26, 0.98)",
+    borderColor: "rgba(255, 255, 255, 0.18)",
+    color: "#f1f3f5",
+  };
 
   return (
     <div
       className={`flex h-screen w-screen gap-1.5 bg-transparent p-0.5 ${containerClass}`}
       style={{ cursor: "default" }}
     >
-      {/* Main ultra-compact pill toolbar */}
+      {/* Categorized ultra-compact floating Annotation Pill */}
       <div
         className={`flex shrink-0 items-center gap-0.5 rounded-xl border p-1 ${
           isVertical ? "flex-col" : "flex-row"
@@ -182,7 +213,7 @@ function QuickToolbarApp(): React.ReactElement {
       >
         {/* Drag handle across single or multiple displays */}
         <div
-          title="Drag bar (edges auto-switch vertical / horizontal)"
+          title="Drag bar (left/right = vertical, top/bottom = horizontal)"
           className={`flex cursor-grab items-center justify-center ${
             isVertical ? "h-4 w-[26px]" : "h-[26px] w-4"
           }`}
@@ -198,10 +229,11 @@ function QuickToolbarApp(): React.ReactElement {
           )}
         </div>
 
-        {/* Click-through pointer mode */}
+        {/* Cursor / Click-through */}
         <button
           type="button"
           title="Cursor / click through to Windows"
+          aria-label="Cursor mode"
           onClick={() => {
             if (popover !== "none") setOpenPopover("none");
             void window.desktopAPI?.overlay.setClickThrough(!isClickThrough);
@@ -219,64 +251,72 @@ function QuickToolbarApp(): React.ReactElement {
 
         <span className={dividerClass} style={{ backgroundColor: "rgba(255,255,255,0.12)" }} />
 
-        {/* Drawing tools */}
-        {TOOLS.map((item) => {
-          const Icon = item.icon;
-          const active = !isClickThrough && toolState.tool === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              title={item.label}
-              onClick={() => {
-                if (popover !== "none") setOpenPopover("none");
-                updateTool({ tool: item.id });
-                if (isClickThrough) {
-                  void window.desktopAPI?.overlay.setClickThrough(false);
-                }
-              }}
-              className={btnClass}
-              style={{
-                ...NO_DRAG,
-                cursor: "pointer",
-                backgroundColor: active ? "rgba(59, 130, 246, 0.28)" : "transparent",
-                color: active ? "#60a5fa" : "#d1d5db",
-              }}
-            >
-              <Icon size={13} strokeWidth={item.id === "round-rect" ? 2.2 : 1.6} />
-            </button>
-          );
-        })}
-
-        <span className={dividerClass} style={{ backgroundColor: "rgba(255,255,255,0.12)" }} />
-
-        {/* Auto-Correct Shape on Hold toggle */}
+        {/* Category 1: Pen & Draw bundle (Pen, Highlighter, Line, Arrow, Text, Sticky, Auto) */}
         <button
           type="button"
-          title={
-            (toolState.autoShape ?? true)
-              ? "Auto-correct shapes ON (hold pen still at end of circle, triangle, rect, line)"
-              : "Auto-correct shapes OFF (pure freehand)"
-          }
-          aria-label="Auto-correct shapes"
-          aria-pressed={toolState.autoShape ?? true}
-          onClick={() => updateTool({ autoShape: !(toolState.autoShape ?? true) })}
+          title="Pen & Draw tools (Pen, Highlighter, Line, Arrow, Text, Note, Auto-Correct)"
+          aria-label="Draw tools"
+          aria-expanded={popover === "draw"}
+          onClick={() => togglePopover("draw")}
           className={btnClass}
           style={{
             ...NO_DRAG,
             cursor: "pointer",
-            backgroundColor: (toolState.autoShape ?? true) ? "rgba(59, 130, 246, 0.28)" : "transparent",
-            color: (toolState.autoShape ?? true) ? "#60a5fa" : "#9ca3af",
+            backgroundColor:
+              isDrawActive || popover === "draw" ? "rgba(59, 130, 246, 0.28)" : "transparent",
+            color: isDrawActive || popover === "draw" ? "#60a5fa" : "#d1d5db",
           }}
         >
-          <Wand2 size={13} strokeWidth={1.6} />
+          <DrawIcon size={14} strokeWidth={1.6} />
+          <span className="absolute right-0.5 bottom-0.5 h-1 w-1 rounded-full bg-current opacity-65" />
         </button>
 
-        {/* Single compact Color & Stroke picker button (replaces row of color buttons) */}
+        {/* Category 2: Shapes bundle (ONLY Rectangle & Circle + Corner Radius) */}
         <button
           type="button"
-          title="Color & brush size"
+          title="Shapes (Rectangle & Circle + Corner radius)"
+          aria-label="Shapes"
+          aria-expanded={popover === "shapes"}
+          onClick={() => togglePopover("shapes")}
+          className={btnClass}
+          style={{
+            ...NO_DRAG,
+            cursor: "pointer",
+            backgroundColor:
+              isShapeActive || popover === "shapes" ? "rgba(59, 130, 246, 0.28)" : "transparent",
+            color: isShapeActive || popover === "shapes" ? "#60a5fa" : "#d1d5db",
+          }}
+        >
+          <ShapeIcon size={14} strokeWidth={1.6} />
+          <span className="absolute right-0.5 bottom-0.5 h-1 w-1 rounded-full bg-current opacity-65" />
+        </button>
+
+        {/* Category 3: Eraser (direct 1-click) */}
+        <button
+          type="button"
+          title="Eraser"
+          aria-label="Eraser"
+          onClick={() => pickTool("eraser")}
+          className={btnClass}
+          style={{
+            ...NO_DRAG,
+            cursor: "pointer",
+            backgroundColor:
+              !isClickThrough && toolState.tool === "eraser"
+                ? "rgba(59, 130, 246, 0.28)"
+                : "transparent",
+            color: !isClickThrough && toolState.tool === "eraser" ? "#60a5fa" : "#d1d5db",
+          }}
+        >
+          <Eraser size={14} strokeWidth={1.6} />
+        </button>
+
+        {/* Category 4: Color & Brush Size */}
+        <button
+          type="button"
+          title="Color, transparent & brush size"
           aria-label="Color and brush size"
+          aria-expanded={popover === "color"}
           onClick={() => togglePopover("color")}
           className={btnClass}
           style={{
@@ -315,10 +355,11 @@ function QuickToolbarApp(): React.ReactElement {
 
         <span className={dividerClass} style={{ backgroundColor: "rgba(255,255,255,0.12)" }} />
 
-        {/* History actions */}
+        {/* 1-click Undo */}
         <button
           type="button"
           title="Undo"
+          aria-label="Undo"
           onClick={() => {
             if (popover !== "none") setOpenPopover("none");
             void window.desktopAPI?.overlay.sendAction("undo");
@@ -328,76 +369,38 @@ function QuickToolbarApp(): React.ReactElement {
         >
           <RotateCcw size={13} strokeWidth={1.6} />
         </button>
-        <button
-          type="button"
-          title="Redo"
-          onClick={() => {
-            if (popover !== "none") setOpenPopover("none");
-            void window.desktopAPI?.overlay.sendAction("redo");
-          }}
-          className={btnClass}
-          style={{ ...NO_DRAG, cursor: "pointer", color: "#d1d5db" }}
-        >
-          <RotateCw size={13} strokeWidth={1.6} />
-        </button>
-        <button
-          type="button"
-          title="Clear annotations"
-          onClick={() => {
-            if (popover !== "none") setOpenPopover("none");
-            void window.desktopAPI?.overlay.sendAction("clear");
-          }}
-          className={btnClass}
-          style={{ ...NO_DRAG, cursor: "pointer", color: "#d1d5db" }}
-        >
-          <Trash2 size={13} strokeWidth={1.6} />
-        </button>
 
-        <span className={dividerClass} style={{ backgroundColor: "rgba(255,255,255,0.12)" }} />
-
-        {/* Screen actions */}
+        {/* Category 5: More actions (Redo, Clear, Freeze, Screenshot) */}
         <button
           type="button"
-          title={overlayState === "frozen" ? "Unfreeze screen (Ctrl+Shift+F)" : "Freeze screen (Ctrl+Shift+F)"}
-          onClick={() => {
-            if (popover !== "none") setOpenPopover("none");
-            void window.desktopAPI?.overlay.setFrozen(overlayState !== "frozen");
-          }}
+          title="More actions (Redo, Clear, Freeze, Screenshot)"
+          aria-label="More actions"
+          aria-expanded={popover === "actions"}
+          onClick={() => togglePopover("actions")}
           className={btnClass}
           style={{
             ...NO_DRAG,
             cursor: "pointer",
-            backgroundColor: overlayState === "frozen" ? "rgba(59, 130, 246, 0.28)" : "transparent",
-            color: overlayState === "frozen" ? "#60a5fa" : "#d1d5db",
+            backgroundColor: popover === "actions" ? "rgba(255,255,255,0.14)" : "transparent",
+            color: "#d1d5db",
           }}
         >
-          <Snowflake size={13} strokeWidth={1.6} />
-        </button>
-        <button
-          type="button"
-          title="Save screenshot (PNG)"
-          onClick={() => {
-            if (popover !== "none") setOpenPopover("none");
-            void window.desktopAPI?.screenshot.saveScreen();
-          }}
-          className={btnClass}
-          style={{ ...NO_DRAG, cursor: "pointer", color: "#d1d5db" }}
-        >
-          <Camera size={13} strokeWidth={1.6} />
+          <MoreHorizontal size={14} strokeWidth={1.6} />
         </button>
 
-        {/* Display selector button (appears automatically when 2+ displays are connected) */}
+        {/* Multi-display selector (when 2+ monitors connected) */}
         {displays.length > 1 ? (
           <button
             type="button"
-            title={`Active display: ${activeDisplayIndex + 1} of ${displays.length} (click to switch)`}
+            title={`Active display ${activeDisplayIndex + 1}/${displays.length}`}
             aria-label="Select display"
             onClick={() => togglePopover("displays")}
-            className="relative flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-md transition-colors"
+            className={btnClass}
             style={{
               ...NO_DRAG,
               cursor: "pointer",
-              backgroundColor: popover === "displays" ? "rgba(59, 130, 246, 0.28)" : "rgba(255,255,255,0.06)",
+              backgroundColor:
+                popover === "displays" ? "rgba(59, 130, 246, 0.28)" : "rgba(255,255,255,0.06)",
               color: popover === "displays" ? "#60a5fa" : "#e5e7eb",
             }}
           >
@@ -411,10 +414,32 @@ function QuickToolbarApp(): React.ReactElement {
           </button>
         ) : null}
 
+        <span className={dividerClass} style={{ backgroundColor: "rgba(255,255,255,0.12)" }} />
+
+        {/* Direct Open Whiteboard button */}
+        <button
+          type="button"
+          title="Open Whiteboard directly"
+          aria-label="Open Whiteboard"
+          onClick={() => {
+            if (popover !== "none") setOpenPopover("none");
+            void window.desktopAPI?.overlay.openWhiteboard();
+          }}
+          className={btnClass}
+          style={{
+            ...NO_DRAG,
+            cursor: "pointer",
+            backgroundColor: "rgba(59, 130, 246, 0.18)",
+            color: "#60a5fa",
+          }}
+        >
+          <SquarePen size={14} strokeWidth={1.6} />
+        </button>
+
         {/* Exit overlay */}
         <button
           type="button"
-          title="Disable annotation overlay (Esc)"
+          title="Close annotation overlay (Esc)"
           aria-label="Exit annotation overlay"
           onClick={() => {
             if (popover !== "none") setOpenPopover("none");
@@ -432,20 +457,129 @@ function QuickToolbarApp(): React.ReactElement {
         </button>
       </div>
 
-      {/* Expandable Color & Stroke Width Popover */}
+      {/* Popover: Pen & Draw category */}
+      {popover === "draw" ? (
+        <div
+          role="dialog"
+          aria-label="Draw tools menu"
+          className="flex w-[160px] shrink-0 flex-col gap-1.5 rounded-xl border p-2"
+          style={popoverSurface}
+        >
+          <div className="grid grid-cols-3 gap-1">
+            {DRAW_TOOLS.map((item) => {
+              const Icon = item.icon;
+              const active = !isClickThrough && toolState.tool === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  title={item.label}
+                  onClick={() => pickTool(item.id)}
+                  className="flex h-7 flex-col items-center justify-center rounded-md border text-[9px]"
+                  style={{
+                    cursor: "pointer",
+                    borderColor: active ? "#3b82f6" : "rgba(255,255,255,0.1)",
+                    backgroundColor: active ? "rgba(59, 130, 246, 0.25)" : "transparent",
+                    color: active ? "#60a5fa" : "#d1d5db",
+                  }}
+                >
+                  <Icon size={12} strokeWidth={1.6} />
+                </button>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            aria-pressed={toolState.autoShape ?? true}
+            onClick={() => updateTool({ autoShape: !(toolState.autoShape ?? true) })}
+            className="flex h-6 w-full items-center justify-center gap-1.5 rounded-md border text-[10px] font-medium"
+            style={{
+              cursor: "pointer",
+              borderColor: (toolState.autoShape ?? true) ? "#3b82f6" : "rgba(255,255,255,0.12)",
+              backgroundColor: (toolState.autoShape ?? true) ? "rgba(59,130,246,0.2)" : "transparent",
+              color: (toolState.autoShape ?? true) ? "#60a5fa" : "#9ca3af",
+            }}
+          >
+            <Wand2 size={11} strokeWidth={1.6} />
+            <span>Auto-Shape {(toolState.autoShape ?? true) ? "ON" : "OFF"}</span>
+          </button>
+        </div>
+      ) : null}
+
+      {/* Popover: Shapes category (ONLY Rectangle & Circle + Corner Radius) */}
+      {popover === "shapes" ? (
+        <div
+          role="dialog"
+          aria-label="Shapes menu"
+          className="flex w-[156px] shrink-0 flex-col gap-2 rounded-xl border p-2"
+          style={popoverSurface}
+        >
+          <div className="flex gap-1">
+            {SHAPE_TOOLS.map((item) => {
+              const Icon = item.icon;
+              const active = !isClickThrough && toolState.tool === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => pickTool(item.id)}
+                  className="flex h-8 flex-1 items-center justify-center gap-1 rounded-md border text-[11px] font-medium"
+                  style={{
+                    cursor: "pointer",
+                    borderColor: active ? "#3b82f6" : "rgba(255,255,255,0.12)",
+                    backgroundColor: active ? "rgba(59, 130, 246, 0.25)" : "transparent",
+                    color: active ? "#60a5fa" : "#e5e7eb",
+                  }}
+                >
+                  <Icon size={13} strokeWidth={1.6} />
+                  <span>{item.id === "rect" ? "Rect" : "Circle"}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex flex-col gap-1 border-t pt-1.5" style={{ borderColor: "rgba(255,255,255,0.1)" }}>
+            <div className="flex items-center justify-between text-[10px]" style={{ color: "#9ca3af" }}>
+              <span>Corner radius</span>
+              <span className="tabular-nums text-white">{toolState.borderRadius ?? 0}px</span>
+            </div>
+            <div className="flex gap-1">
+              {[0, 8, 16, 28].map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => {
+                    updateTool({ tool: "rect", borderRadius: r });
+                    setOpenPopover("none");
+                  }}
+                  className="h-5 flex-1 rounded border text-[10px] tabular-nums"
+                  style={{
+                    cursor: "pointer",
+                    borderColor:
+                      (toolState.borderRadius ?? 0) === r ? "#3b82f6" : "rgba(255,255,255,0.12)",
+                    backgroundColor:
+                      (toolState.borderRadius ?? 0) === r ? "rgba(59,130,246,0.22)" : "transparent",
+                    color: "#e5e7eb",
+                  }}
+                >
+                  {r}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Popover: Color & Stroke Width */}
       {popover === "color" ? (
         <div
-          className={`flex shrink-0 gap-2 rounded-xl border p-2 ${
-            isVertical ? "w-[106px] flex-col" : "flex-col"
+          role="dialog"
+          aria-label="Color menu"
+          className={`flex shrink-0 flex-col gap-2 rounded-xl border p-2 ${
+            isVertical ? "w-[136px]" : ""
           }`}
-          style={{
-            ...NO_DRAG,
-            backgroundColor: "rgba(20, 22, 26, 0.98)",
-            borderColor: "rgba(255, 255, 255, 0.18)",
-            color: "#f1f3f5",
-          }}
+          style={popoverSurface}
         >
-          <div className={isVertical ? "grid grid-cols-3 gap-1.5" : "flex items-center gap-1.5"}>
+          <div className={isVertical ? "grid grid-cols-4 gap-1.5" : "flex items-center gap-1.5"}>
             {(["transparent", ...ANNOTATION_COLORS] as const).map((swatch) => {
               const selected = toolState.color.toLowerCase() === swatch.toLowerCase();
               const isTrans = swatch === "transparent";
@@ -494,11 +628,8 @@ function QuickToolbarApp(): React.ReactElement {
               <Pipette size={11} strokeWidth={1.6} />
             </button>
           </div>
-
           <div
-            className={`flex items-center gap-1 ${
-              isVertical ? "justify-between border-t pt-1.5" : "justify-center border-t pt-1.5"
-            }`}
+            className="flex items-center justify-center gap-1 border-t pt-1.5"
             style={{ borderColor: "rgba(255,255,255,0.1)" }}
           >
             {ANNOTATION_STROKE_WIDTHS.map((w) => {
@@ -533,16 +664,73 @@ function QuickToolbarApp(): React.ReactElement {
         </div>
       ) : null}
 
-      {/* Expandable Display Switcher Popover */}
+      {/* Popover: More actions bundle */}
+      {popover === "actions" ? (
+        <div
+          role="dialog"
+          aria-label="More actions menu"
+          className="flex w-[150px] shrink-0 flex-col gap-0.5 rounded-xl border p-1.5 text-[11px]"
+          style={popoverSurface}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              void window.desktopAPI?.overlay.sendAction("redo");
+              setOpenPopover("none");
+            }}
+            className="flex h-7 items-center gap-2 rounded-md px-2 text-left"
+            style={{ cursor: "pointer", color: "#e5e7eb" }}
+          >
+            <RotateCw size={12} strokeWidth={1.6} />
+            <span>Redo</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void window.desktopAPI?.overlay.setFrozen(overlayState !== "frozen");
+              setOpenPopover("none");
+            }}
+            className="flex h-7 items-center gap-2 rounded-md px-2 text-left"
+            style={{
+              cursor: "pointer",
+              color: overlayState === "frozen" ? "#60a5fa" : "#e5e7eb",
+            }}
+          >
+            <Snowflake size={12} strokeWidth={1.6} />
+            <span>{overlayState === "frozen" ? "Unfreeze" : "Freeze screen"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void window.desktopAPI?.screenshot.saveScreen();
+              setOpenPopover("none");
+            }}
+            className="flex h-7 items-center gap-2 rounded-md px-2 text-left"
+            style={{ cursor: "pointer", color: "#e5e7eb" }}
+          >
+            <Camera size={12} strokeWidth={1.6} />
+            <span>Screenshot</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void window.desktopAPI?.overlay.sendAction("clear");
+              setOpenPopover("none");
+            }}
+            className="flex h-7 items-center gap-2 rounded-md px-2 text-left"
+            style={{ cursor: "pointer", color: "#f87171" }}
+          >
+            <Trash2 size={12} strokeWidth={1.6} />
+            <span>Clear all</span>
+          </button>
+        </div>
+      ) : null}
+
+      {/* Popover: Multi-display switcher */}
       {popover === "displays" ? (
         <div
           className="flex w-[176px] shrink-0 flex-col gap-1 rounded-xl border p-1.5"
-          style={{
-            ...NO_DRAG,
-            backgroundColor: "rgba(20, 22, 26, 0.98)",
-            borderColor: "rgba(255, 255, 255, 0.18)",
-            color: "#f1f3f5",
-          }}
+          style={popoverSurface}
         >
           {displays.map((d, idx) => {
             const active = d.id === activeDisplayId;

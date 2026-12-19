@@ -127,6 +127,17 @@ export function registerIpcHandlers(
     overlayManager.setToolbarPopover(ToolbarPopoverSchema.parse(popover));
   });
 
+  ipcMain.handle(IPC_CHANNELS.overlayOpenWhiteboard, () => {
+    overlayManager.deactivate();
+    const main = getMainWindow();
+    if (main && !main.isDestroyed()) {
+      if (main.isMinimized()) main.restore();
+      main.show();
+      main.focus();
+      main.webContents.send(IPC_CHANNELS.overlayNavigateWhiteboard);
+    }
+  });
+
   ipcMain.handle(IPC_CHANNELS.overlayClear, () => {
     overlayManager.clear();
   });

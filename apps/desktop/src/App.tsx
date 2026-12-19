@@ -49,7 +49,13 @@ export function App(): React.ReactElement {
     const unsubscribe = window.desktopAPI.overlay.onStateChanged((state) => {
       setOverlayState(state);
     });
-    return () => unsubscribe();
+    const unsubscribeNav = window.desktopAPI.overlay.onNavigateWhiteboard(() => {
+      useAppStore.getState().setRoute("whiteboard");
+    });
+    return () => {
+      unsubscribe();
+      unsubscribeNav();
+    };
   }, [setAppInfo, setDisplays, setOverlayState]);
 
   useEffect(() => {

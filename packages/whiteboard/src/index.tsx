@@ -11,7 +11,6 @@ import {
   CircleDashed,
   ClipboardPaste,
   Copy,
-  Diamond,
   Download,
   Eraser,
   Eye,
@@ -103,6 +102,7 @@ export interface SyncedToolState {
   color: string;
   strokeWidth: number;
   autoShape?: boolean;
+  borderRadius?: number;
 }
 
 const WHITEBOARD_TO_ANNOTATION: Partial<Record<CanvasTool, SyncedAnnotationTool>> = {
@@ -177,10 +177,8 @@ const TOOL_GROUPS: ToolDef[][] = [
   [
     { id: "line", label: "Line", shortLabel: "Line", shortcut: "L", icon: Minus },
     { id: "arrow", label: "Arrow", shortLabel: "Arrow", shortcut: "A", icon: MoveUpRight },
-    { id: "rect", label: "Rectangle", shortLabel: "Rect", shortcut: "R", icon: Square },
-    { id: "round-rect", label: "Rounded Rect", shortLabel: "Round", shortcut: "U", icon: Square },
-    { id: "ellipse", label: "Ellipse", shortLabel: "Ellipse", shortcut: "O", icon: Circle },
-    { id: "diamond", label: "Diamond", shortLabel: "Diamond", shortcut: "N", icon: Diamond },
+    { id: "rect", label: "Rectangle (adjustable corner radius)", shortLabel: "Rect", shortcut: "R", icon: Square },
+    { id: "ellipse", label: "Circle / Ellipse", shortLabel: "Circle", shortcut: "O", icon: Circle },
   ],
   [
     { id: "text", label: "Type Tool", shortLabel: "Text", shortcut: "T", icon: Type },
@@ -283,7 +281,12 @@ function drawElement(
     }
   } else if (el.type === "rect" || el.type === "round-rect" || el.type === "sticky") {
     const b = getElementBounds(el);
-    const radius = el.type === "round-rect" ? 18 : el.type === "sticky" ? 6 : 2;
+    const radius =
+      el.type === "round-rect"
+        ? 18
+        : el.type === "sticky"
+          ? 6
+          : Math.max(0, Math.min(el.borderRadius ?? 2, Math.min(b.width, b.height) / 2));
     ctx.beginPath();
     ctx.roundRect(b.x, b.y, b.width, b.height, radius);
     if (el.type === "sticky") {
@@ -355,6 +358,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
   const [stroke, setStroke] = useState<string>(defaultStroke);
   const [fill, setFill] = useState<string>("transparent");
   const [strokeWidth, setStrokeWidth] = useState<number>(2.5);
+  const [rectRadius, setRectRadius] = useState<number>(4);
   const [autoShape, setAutoShape] = useState<boolean>(true);
   const [eraserSize, setEraserSize] = useState<number>(14);
   const [opacity, setOpacity] = useState<number>(1);
@@ -516,8 +520,11 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     const autoChanged =
       typeof syncedToolState.autoShape === "boolean" &&
       prevReceived.autoShape !== syncedToolState.autoShape;
+    const radiusChanged =
+      typeof syncedToolState.borderRadius === "number" &&
+      prevReceived.borderRadius !== syncedToolState.borderRadius;
 
-    if (!toolChanged && !colorChanged && !widthChanged && !autoChanged) return;
+    if (!toolChanged && !colorChanged && !widthChanged && !autoChanged && !radiusChanged) return;
 
     suppressNextSyncRef.current = true;
     if (toolChanged) {
@@ -538,9 +545,14 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
         prev === syncedToolState.autoShape ? prev : syncedToolState.autoShape!,
       );
     }
+    if (radiusChanged && typeof syncedToolState.borderRadius === "number") {
+      setRectRadius((prev) =>
+        prev === syncedToolState.borderRadius ? prev : syncedToolState.borderRadius!,
+      );
+    }
   }, [syncedToolState]);
 
-  // Push Whiteboard tool/color/stroke/autoShape updates back to Screen Annotation overlay
+  // Push Whiteboard tool/color/stroke/autoShape/borderRadius updates back to Screen Annotation overlay
   useEffect(() => {
     if (!onSyncedChangeRef.current) return;
     if (suppressNextSyncRef.current) {
@@ -556,12 +568,13 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
       color: stroke,
       strokeWidth,
       autoShape,
+      borderRadius: rectRadius,
     };
     const key = JSON.stringify(payload);
     if (lastPushedSyncKeyRef.current === key) return;
     lastPushedSyncKeyRef.current = key;
     onSyncedChangeRef.current(payload);
-  }, [tool, stroke, strokeWidth, autoShape]);
+  }, [tool, stroke, strokeWidth, autoShape, rectRadius]);
 
   // Focus inline text/sticky editor reliably after mount
   useEffect(() => {
@@ -1304,6 +1317,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
       fill,
       strokeWidth: isMarker ? Math.max(10, strokeWidth * 3.5) : strokeWidth,
       opacity: isMarker ? Math.min(0.38, opacity) : opacity,
+      borderRadius: drawType === "rect" ? rectRadius : undefined,
       points: drawType === "pen" || drawType === "marker" ? [pt] : undefined,
     };
     redraw();
@@ -2841,6 +2855,58 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                         </label>
                       ))}
                     </div>
+                    {/* Corner radius control for Rectangles */}
+                    {selectedElement.type === "rect" ? (
+                      <div className="mt-1 flex flex-col gap-1.5">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="font-medium" style={{ color: "var(--text-muted)" }}>
+                            Corner radius
+                          </span>
+                          <span className="tabular-nums" style={{ color: "var(--text-secondary)" }}>
+                            {Math.round(selectedElement.borderRadius ?? 0)} px
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={64}
+                          step={1}
+                          value={Math.round(selectedElement.borderRadius ?? 0)}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            setRectRadius(val);
+                            updateElementById(selectedElement.id, { borderRadius: val });
+                          }}
+                          className="w-full accent-[#3b82f6]"
+                        />
+                        <div className="flex gap-1">
+                          {[0, 8, 16, 32].map((r) => (
+                            <button
+                              key={r}
+                              type="button"
+                              onClick={() => {
+                                setRectRadius(r);
+                                updateElementById(selectedElement.id, { borderRadius: r });
+                              }}
+                              className="h-6 flex-1 rounded border text-[10px] tabular-nums"
+                              style={{
+                                borderColor:
+                                  Math.round(selectedElement.borderRadius ?? 0) === r
+                                    ? "var(--accent)"
+                                    : "var(--border-subtle)",
+                                backgroundColor:
+                                  Math.round(selectedElement.borderRadius ?? 0) === r
+                                    ? "var(--accent-soft)"
+                                    : "var(--bg-surface)",
+                                color: "var(--text-secondary)",
+                              }}
+                            >
+                              {r}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
                     {/* Rotation angle control */}
                     <div className="mt-1 flex flex-col gap-1.5">
                       <div className="flex items-center justify-between text-[11px]">
@@ -3785,6 +3851,55 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                   </button>
                 </div>
               </div>
+
+              {/* Corner radius control when right-clicking Rectangle tool */}
+              {toolMenu.tool === "rect" ? (
+                <div>
+                  <div className="mb-1 flex items-center justify-between text-[11px]">
+                    <span style={{ color: "var(--text-muted)" }}>Corner radius</span>
+                    <span className="tabular-nums" style={{ color: "var(--text-primary)" }}>
+                      {rectRadius} px
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={64}
+                    step={1}
+                    value={rectRadius}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setRectRadius(val);
+                      if (selectedElement && selectedElement.type === "rect") {
+                        updateElementById(selectedElement.id, { borderRadius: val });
+                      }
+                    }}
+                    className="w-full accent-[#3b82f6]"
+                  />
+                  <div className="mt-1.5 flex gap-1">
+                    {[0, 8, 16, 32].map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        onClick={() => {
+                          setRectRadius(r);
+                          if (selectedElement && selectedElement.type === "rect") {
+                            updateElementById(selectedElement.id, { borderRadius: r });
+                          }
+                        }}
+                        className="h-6 flex-1 rounded border text-[10px] tabular-nums"
+                        style={{
+                          borderColor: rectRadius === r ? "var(--accent)" : "var(--border-subtle)",
+                          backgroundColor: rectRadius === r ? "var(--accent-soft)" : "var(--bg-surface)",
+                          color: rectRadius === r ? "var(--accent-text)" : "var(--text-secondary)",
+                        }}
+                      >
+                        {r}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
 
               {/* Fill swatches for shape & note tools */}
               {(toolMenu.tool === "rect" ||

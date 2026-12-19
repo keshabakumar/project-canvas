@@ -84,6 +84,7 @@ function OverlayApp(): React.ReactElement {
         color={toolState.color}
         strokeWidth={toolState.strokeWidth}
         autoShape={toolState.autoShape ?? true}
+        borderRadius={toolState.borderRadius ?? 0}
         disabled={overlayState === "click-through"}
       />
     </div>

@@ -120,4 +120,11 @@ describe("custom whiteboard engine", () => {
     expect(Math.round(rotatedCenter.y)).toBe(125);
     expect(hitTestRotationHandle(sampleRect, { x: 170, y: 50 }, 1)).toBe(true);
   });
+
+  it("exports adjustable rectangle borderRadius clamped safely to half min dimension", () => {
+    const rounded: CanvasElement = { ...sampleRect, borderRadius: 24 };
+    expect(exportSceneToSvg([rounded], "#101114")).toContain(`rx="24"`);
+    const overRounded: CanvasElement = { ...sampleRect, width: 40, height: 20, borderRadius: 99 };
+    expect(exportSceneToSvg([overRounded], "#101114")).toContain(`rx="10"`);
+  });
 });
