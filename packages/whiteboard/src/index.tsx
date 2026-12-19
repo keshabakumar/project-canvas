@@ -15,6 +15,8 @@ import {
   Eraser,
   Eye,
   EyeOff,
+  FlipHorizontal2,
+  FlipVertical2,
   Hand,
   Highlighter,
   ImagePlus,
@@ -229,10 +231,15 @@ function drawElement(
   if (el.visible === false) return;
 
   ctx.save();
-  if (el.rotation) {
+  if (el.rotation || el.flipX || el.flipY) {
     const center = getElementCenter(el);
     ctx.translate(center.x, center.y);
-    ctx.rotate((el.rotation * Math.PI) / 180);
+    if (el.rotation) {
+      ctx.rotate((el.rotation * Math.PI) / 180);
+    }
+    if (el.flipX || el.flipY) {
+      ctx.scale(el.flipX ? -1 : 1, el.flipY ? -1 : 1);
+    }
     ctx.translate(-center.x, -center.y);
   }
   ctx.globalAlpha = el.opacity;
@@ -1867,6 +1874,20 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     );
   };
 
+  const toggleFlipSelected = useCallback(
+    (axis: "x" | "y") => {
+      if (selectedIds.length === 0) return;
+      const set = new Set(selectedIds);
+      commitElements((prev) =>
+        prev.map((el) => {
+          if (!set.has(el.id) || el.locked) return el;
+          return axis === "x" ? { ...el, flipX: !el.flipX } : { ...el, flipY: !el.flipY };
+        }),
+      );
+    },
+    [commitElements, selectedIds],
+  );
+
   const reorderLayer = (id: string, direction: "up" | "down") => {
     commitElements((prev) => {
       const idx = prev.findIndex((el) => el.id === id);
@@ -2942,6 +2963,28 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
               </button>
               <button
                 type="button"
+                title="Flip horizontal"
+                aria-label="Flip horizontal"
+                onClick={() => toggleFlipSelected("x")}
+                className="flex h-5 items-center gap-1 rounded px-1.5 hover:opacity-85"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                <FlipHorizontal2 size={11} strokeWidth={1.6} />
+                <span>Flip H</span>
+              </button>
+              <button
+                type="button"
+                title="Flip vertical"
+                aria-label="Flip vertical"
+                onClick={() => toggleFlipSelected("y")}
+                className="flex h-5 items-center gap-1 rounded px-1.5 hover:opacity-85"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                <FlipVertical2 size={11} strokeWidth={1.6} />
+                <span>Flip V</span>
+              </button>
+              <button
+                type="button"
                 title="Move tool (V)"
                 onClick={() => setTool("select")}
                 className="flex h-5 items-center gap-1 rounded px-1.5 hover:opacity-85"
@@ -3291,6 +3334,48 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                             {deg === 0 ? "0°" : deg > 0 ? `+${deg}°` : `${deg}°`}
                           </button>
                         ))}
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5 pt-1">
+                        <button
+                          type="button"
+                          aria-pressed={Boolean(selectedElement.flipX)}
+                          onClick={() => toggleFlipSelected("x")}
+                          className="flex h-7 items-center justify-center gap-1.5 rounded-md border text-[11px]"
+                          style={{
+                            borderColor: selectedElement.flipX
+                              ? "var(--accent)"
+                              : "var(--border-subtle)",
+                            backgroundColor: selectedElement.flipX
+                              ? "var(--accent-soft)"
+                              : "var(--bg-surface)",
+                            color: selectedElement.flipX
+                              ? "var(--accent-text)"
+                              : "var(--text-secondary)",
+                          }}
+                        >
+                          <FlipHorizontal2 size={12} strokeWidth={1.6} />
+                          <span>Flip H</span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={Boolean(selectedElement.flipY)}
+                          onClick={() => toggleFlipSelected("y")}
+                          className="flex h-7 items-center justify-center gap-1.5 rounded-md border text-[11px]"
+                          style={{
+                            borderColor: selectedElement.flipY
+                              ? "var(--accent)"
+                              : "var(--border-subtle)",
+                            backgroundColor: selectedElement.flipY
+                              ? "var(--accent-soft)"
+                              : "var(--bg-surface)",
+                            color: selectedElement.flipY
+                              ? "var(--accent-text)"
+                              : "var(--text-secondary)",
+                          }}
+                        >
+                          <FlipVertical2 size={12} strokeWidth={1.6} />
+                          <span>Flip V</span>
+                        </button>
                       </div>
                     </div>
                     <div className="mt-1 grid grid-cols-2 gap-1.5">
@@ -3714,6 +3799,32 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                 <span className="font-mono text-[10px]" style={{ color: "var(--text-muted)" }}>
                   Ctrl+D
                 </span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  toggleFlipSelected("x");
+                  setCanvasMenu(null);
+                }}
+                className="flex h-7 items-center gap-2 px-3 text-left"
+                style={{ color: "var(--text-primary)" }}
+              >
+                <FlipHorizontal2 size={12} strokeWidth={1.5} />
+                Flip horizontal
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  toggleFlipSelected("y");
+                  setCanvasMenu(null);
+                }}
+                className="flex h-7 items-center gap-2 px-3 text-left"
+                style={{ color: "var(--text-primary)" }}
+              >
+                <FlipVertical2 size={12} strokeWidth={1.5} />
+                Flip vertical
               </button>
 
               <div className="my-1 h-px" style={{ backgroundColor: "var(--border-subtle)" }} />

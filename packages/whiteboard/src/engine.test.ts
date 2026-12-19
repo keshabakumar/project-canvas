@@ -150,4 +150,27 @@ describe("custom whiteboard engine", () => {
     expect(hitTestElement(curvedArrow, { x: 200, y: 200 }, 8)).toBe(false);
     expect(getElementBounds(curvedArrow).y).toBeLessThanOrEqual(142);
   });
+
+  it("exports horizontal and vertical flip transforms and hit-tests flipped elements accurately", () => {
+    const flippedLine: CanvasElement = {
+      id: "line-flip",
+      type: "line",
+      x: 100,
+      y: 100,
+      width: 100,
+      height: 100, // unflipped diagonal: (100,100) -> (200,200)
+      flipX: true, // flipped horizontally around (150,150): (200,100) -> (100,200)
+      stroke: "#f8fafc",
+      fill: "transparent",
+      strokeWidth: 2,
+      opacity: 1,
+    };
+    const svgH = exportSceneToSvg([flippedLine], "#101114");
+    expect(svgH).toContain("scale(-1 1)");
+    expect(hitTestElement(flippedLine, { x: 200, y: 100 }, 8)).toBe(true);
+    expect(hitTestElement(flippedLine, { x: 100, y: 100 }, 8)).toBe(false);
+
+    const flippedBoth: CanvasElement = { ...flippedLine, flipY: true };
+    expect(exportSceneToSvg([flippedBoth], "#101114")).toContain("scale(-1 -1)");
+  });
 });

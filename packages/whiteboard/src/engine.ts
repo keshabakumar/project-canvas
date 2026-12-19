@@ -53,6 +53,8 @@ export interface CanvasElement {
   visible?: boolean;
   locked?: boolean;
   rotation?: number; // degrees around element center
+  flipX?: boolean; // mirror horizontally around element center
+  flipY?: boolean; // mirror vertically around element center
   borderRadius?: number; // corner radius for rect elements
   /** Optional quadratic Bézier control point offset relative to (x, y) for curved arrows. */
   controlOffset?: CanvasPoint;
@@ -354,7 +356,13 @@ export function hitTestElement(el: CanvasElement, pt: CanvasPoint, tolerance = 8
   if (el.visible === false) return false;
 
   const bCenter = getElementCenter(el);
-  const localPt = el.rotation ? rotatePointAround(pt, bCenter, -el.rotation) : pt;
+  let localPt = el.rotation ? rotatePointAround(pt, bCenter, -el.rotation) : pt;
+  if (el.flipX || el.flipY) {
+    localPt = {
+      x: el.flipX ? bCenter.x - (localPt.x - bCenter.x) : localPt.x,
+      y: el.flipY ? bCenter.y - (localPt.y - bCenter.y) : localPt.y,
+    };
+  }
 
   if ((el.type === "pen" || el.type === "marker") && el.points && el.points.length > 0) {
     const threshold = Math.max(tolerance, el.strokeWidth);
@@ -577,9 +585,18 @@ export function exportSceneToSvg(
         inner = `<image href="${escapeXml(el.imageDataUrl)}" x="${b.x}" y="${b.y}" width="${b.width}" height="${b.height}" opacity="${el.opacity}" />`;
       }
       if (!inner) return "";
-      if (el.rotation) {
+      if (el.rotation || el.flipX || el.flipY) {
         const c = getElementCenter(el);
-        return `<g transform="rotate(${el.rotation.toFixed(1)} ${c.x.toFixed(1)} ${c.y.toFixed(1)})">${inner}</g>`;
+        const transforms: string[] = [];
+        if (el.rotation) {
+          transforms.push(`rotate(${el.rotation.toFixed(1)} ${c.x.toFixed(1)} ${c.y.toFixed(1)})`);
+        }
+        if (el.flipX || el.flipY) {
+          transforms.push(
+            `translate(${c.x.toFixed(1)} ${c.y.toFixed(1)}) scale(${el.flipX ? -1 : 1} ${el.flipY ? -1 : 1}) translate(${(-c.x).toFixed(1)} ${(-c.y).toFixed(1)})`,
+          );
+        }
+        return `<g transform="${transforms.join(" ")}">${inner}</g>`;
       }
       return inner;
     })

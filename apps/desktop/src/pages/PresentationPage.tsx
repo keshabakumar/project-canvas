@@ -67,10 +67,15 @@ function renderSlideToCanvas(
 
   for (const el of visible) {
     ctx.save();
-    if (el.rotation) {
+    if (el.rotation || el.flipX || el.flipY) {
       const c = getElementCenter(el);
       ctx.translate(c.x, c.y);
-      ctx.rotate((el.rotation * Math.PI) / 180);
+      if (el.rotation) {
+        ctx.rotate((el.rotation * Math.PI) / 180);
+      }
+      if (el.flipX || el.flipY) {
+        ctx.scale(el.flipX ? -1 : 1, el.flipY ? -1 : 1);
+      }
       ctx.translate(-c.x, -c.y);
     }
     ctx.globalAlpha = el.opacity;
