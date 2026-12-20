@@ -6,14 +6,14 @@
 
 Last updated: 2026-12-20 21:39
 Repo: `C:\Users\kesha\Desktop\White board + pen`
-Latest commit: `32d5bcf feat: add PDF text and text highlighting` (implementation)
+Latest commit: `c9e8009 fix: default annotation desktop cursor passthrough`
 Worktree: audit memory update pending; `UPD-20261220-010` and combined-cursor code are committed locally.
 
 ## Current resume point
 
-- **Status:** Fixed desktop passthrough so annotation activation and the Cursor button allow Windows clicks by default (`BUG-20261220-005`). Selecting a real tool exits passthrough. Tests, typecheck, and build pass.
+- **Status:** Fixed and pushed desktop passthrough so annotation activation and the Cursor button allow Windows clicks by default (`BUG-20261220-005`). Selecting a real tool exits passthrough. Tests, typecheck, build, packaging, and startup pass.
 - **Last request:** Fix the cursor mode so Windows controls are clickable without a separate enable option.
-- **Next action:** Commit/push the verified cursor fix and audit record, then confirm remote synchronization.
+- **Next action:** None blocking. Direct-click the Windows Start/taskbar once in the packaged app to complete the final visual confirmation.
 - **Blockers:** None.
 
 ## Active tasks

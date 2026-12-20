@@ -5,7 +5,7 @@
 - **Severity:** high
 - **Date reported:** 2026-12-20
 - **Last updated:** 2026-12-20
-- **Affected version/commit:** Working tree after `32d5bcf`
+- **Affected version/commit:** Fixed in `c9e8009`
 - **Environment:** Windows Electron desktop annotation overlay
 - **Related records:** `UPD-20261220-010`, `UPD-20261220-011`
 
