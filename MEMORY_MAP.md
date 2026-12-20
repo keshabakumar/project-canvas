@@ -6,14 +6,14 @@
 
 Last updated: 2026-12-20 22:26
 Repo: `C:\Users\kesha\Desktop\White board + pen`
-Latest commit: `0b29063 feat: add desktop cursor pan and marquee gestures`
+Latest commit: `2b2d5cd fix: restore separate annotation cursor controls`
 Worktree: audit memory update pending; `UPD-20261220-010` and combined-cursor code are committed locally.
 
 ## Current resume point
 
-- **Status:** Reverted cursor gestures and restored separate Desktop Cursor, Move, Box, Circle, and Hand controls (`UPD-20261220-012`). Shortcuts: V Desktop cursor, M Move, Q Box, C Circle, H Hand.
+- **Status:** Reverted cursor gestures and pushed separate Desktop Cursor, Move, Box, Circle, and Hand controls (`UPD-20261220-012`). Shortcuts: V Desktop cursor, M Move, Q Box, C Circle, H Hand.
 - **Last request:** Fix the cursor mode so Windows controls are clickable without a separate enable option.
-- **Next action:** Package the separate-control build, commit/push, and verify the toolbar in the EXE.
+- **Next action:** None blocking. Verify the separate toolbar buttons and shortcuts in the rebuilt EXE.
 - **Blockers:** None.
 
 ## Active tasks
