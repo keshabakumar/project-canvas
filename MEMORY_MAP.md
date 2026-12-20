@@ -6,14 +6,14 @@
 
 Last updated: 2026-12-20 20:24
 Repo: `C:\Users\kesha\Desktop\White board + pen`
-Latest commit: `69d3b6a fix: combine annotation cursor controls`
+Latest commit: `2488e70 fix: combine annotation cursor controls`
 Worktree: audit memory update pending; `UPD-20261220-010` and combined-cursor code are committed locally.
 
 ## Current resume point
 
-- **Status:** Native drag/drop is verified; two cursor controls are combined into one Cursor & Select control (`UPD-20261220-010`). Commit `69d3b6a` is ready locally, and both Windows EXEs were rebuilt successfully.
+- **Status:** Native drag/drop is verified; two cursor controls are combined into one Cursor & Select control (`UPD-20261220-010`). Commit `2488e70` is pushed to `origin/main`, and both Windows EXEs were rebuilt successfully.
 - **Last request:** Combine the duplicate annotation cursor buttons, commit to GitHub, and update the EXE builds.
-- **Next action:** Push commit `69d3b6a` to `origin/main`, then confirm the remote is synchronized.
+- **Next action:** None blocking. Restart `pnpm dev` after packaging if needed.
 - **Blockers:** None.
 
 ## Active tasks
@@ -110,7 +110,7 @@ Worktree: audit memory update pending; `UPD-20261220-010` and combined-cursor co
 
 ## Verification
 
-- 2026-12-20 Commit `69d3b6a`: `pnpm test` 88/88, `pnpm typecheck` 16/16, `pnpm build` 9/9.
+- 2026-12-20 Commit `2488e70`: `pnpm test` 88/88, `pnpm typecheck` 16/16, `pnpm build` 9/9; pushed to `origin/main`.
 - 2026-12-20 `pnpm package:win:exe`: rebuilt `apps/desktop/release/Project Canvas Setup 0.1.0.exe` (109.75 MB) and `apps/desktop/release/Project Canvas 0.1.0.exe` (96.03 MB).
 - 2026-12-20 Native HTML5 drag/drop: a Router tile dragged from the Objects library onto the whiteboard canvas created `Layers (1)`, selected the inserted object, and marked the scene unsaved at target `{558,270.5}`.
 - 2026-12-20 20:02 `pnpm typecheck`: **16/16**; `pnpm build`: **9/9**.

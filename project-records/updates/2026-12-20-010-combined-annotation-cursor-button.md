@@ -4,7 +4,7 @@
 - **Date:** 2026-12-20
 - **Severity:** info
 - **Status:** verified
-- **Commit / Base:** Committed as `69d3b6a` on top of `66e3aba`
+- **Commit / Base:** Committed and pushed as `2488e70` on top of `66e3aba`
 
 ## Summary
 
@@ -31,7 +31,7 @@ Merged the two adjacent cursor (`MousePointer2`) buttons in the floating annotat
 ## Follow-up
 
 - [x] Rebuilt Windows NSIS installer and portable EXE.
-- [ ] Push commit `69d3b6a` to `origin/main`.
+- [x] Push commit `2488e70` to `origin/main`.
 
 ## Packaging notes
 
