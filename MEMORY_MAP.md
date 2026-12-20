@@ -6,12 +6,12 @@
 
 Last updated: 2026-12-20 20:24
 Repo: `C:\Users\kesha\Desktop\White board + pen`
-Latest commit: `2488e70 fix: combine annotation cursor controls`
+Latest commit: `2488e70 fix: combine annotation cursor controls` (implementation)
 Worktree: audit memory update pending; `UPD-20261220-010` and combined-cursor code are committed locally.
 
 ## Current resume point
 
-- **Status:** Native drag/drop is verified; two cursor controls are combined into one Cursor & Select control (`UPD-20261220-010`). Commit `2488e70` is pushed to `origin/main`, and both Windows EXEs were rebuilt successfully.
+- **Status:** Native drag/drop is verified; two cursor controls are combined into one Cursor & Select control (`UPD-20261220-010`). Implementation commit `2488e70` and final publish record `c7bc531` are pushed to `origin/main`; both Windows EXEs were rebuilt successfully.
 - **Last request:** Combine the duplicate annotation cursor buttons, commit to GitHub, and update the EXE builds.
 - **Next action:** None blocking. Restart `pnpm dev` after packaging if needed.
 - **Blockers:** None.
