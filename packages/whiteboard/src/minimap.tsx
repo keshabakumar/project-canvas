@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { ChevronDown, ChevronUp, Map as MapIcon } from "lucide-react";
 import {
   getElementBounds,
   getElementCenter,
@@ -15,6 +16,16 @@ import {
 export const MINIMAP_WIDTH = 180;
 export const MINIMAP_HEIGHT = 108;
 const MINIMAP_PADDING = 6;
+const MINIMAP_COLLAPSED_KEY = "project-canvas.minimap-minimized";
+
+function readInitialMinimized(): boolean {
+  try {
+    return typeof window !== "undefined" &&
+      window.localStorage.getItem(MINIMAP_COLLAPSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 
 export interface WhiteboardMinimapProps {
   elements: readonly CanvasElement[];
@@ -26,6 +37,15 @@ export interface WhiteboardMinimapProps {
   boardColor: string;
   isBoardTransparent: boolean;
   pageLabel?: string;
+  /** Optional scene revision counter to trigger exact redraws (e.g. async image load or live stroke). */
+  renderVersion?: number;
+  /** Optional exact renderer that draws background pattern, elements, images, labels, and links. */
+  renderScene?: (
+    ctx: CanvasRenderingContext2D,
+    transform: MinimapTransform,
+    mapWidth: number,
+    mapHeight: number,
+  ) => void;
   onNavigate: (offset: CanvasPoint) => void;
 }
 
@@ -166,11 +186,26 @@ export function WhiteboardMinimap({
   boardColor,
   isBoardTransparent,
   pageLabel,
+  renderVersion,
+  renderScene,
   onNavigate,
 }: WhiteboardMinimapProps): React.ReactElement {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const dragRef = useRef<{ pointerId: number; transform: MinimapTransform } | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [minimized, setMinimized] = useState<boolean>(readInitialMinimized);
+
+  const toggleMinimized = useCallback(() => {
+    setMinimized((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(MINIMAP_COLLAPSED_KEY, next ? "1" : "0");
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }, []);
 
   const getTransform = useCallback(
     () =>
@@ -188,6 +223,7 @@ export function WhiteboardMinimap({
   );
 
   useEffect(() => {
+    if (minimized) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
@@ -200,15 +236,22 @@ export function WhiteboardMinimap({
     if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    ctx.fillStyle = isBoardTransparent
-      ? theme === "dark"
-        ? "#16181d"
-        : "#ffffff"
-      : boardColor;
-    ctx.fillRect(0, 0, MINIMAP_WIDTH, MINIMAP_HEIGHT);
-
     const transform = getTransform();
-    drawMinimapElements(ctx, elements, transform);
+
+    if (renderScene) {
+      ctx.save();
+      ctx.clearRect(0, 0, MINIMAP_WIDTH, MINIMAP_HEIGHT);
+      renderScene(ctx, transform, MINIMAP_WIDTH, MINIMAP_HEIGHT);
+      ctx.restore();
+    } else {
+      ctx.fillStyle = isBoardTransparent
+        ? theme === "dark"
+          ? "#16181d"
+          : "#ffffff"
+        : boardColor;
+      ctx.fillRect(0, 0, MINIMAP_WIDTH, MINIMAP_HEIGHT);
+      drawMinimapElements(ctx, elements, transform);
+    }
 
     const { viewportBounds } = transform;
     const topLeft = worldPointToMinimap(
@@ -227,9 +270,9 @@ export function WhiteboardMinimap({
     const indicatorHeight = y2 - y1;
 
     if (indicatorWidth > 0.5 && indicatorHeight > 0.5) {
-      ctx.fillStyle = "rgba(59, 130, 246, 0.14)";
+      ctx.fillStyle = "rgba(59, 130, 246, 0.12)";
       ctx.fillRect(x1, y1, indicatorWidth, indicatorHeight);
-      ctx.strokeStyle = "#60a5fa";
+      ctx.strokeStyle = "#3b82f6";
       ctx.lineWidth = 1.5;
       const inset = indicatorWidth > 3 && indicatorHeight > 3 ? 0.75 : 0;
       ctx.strokeRect(
@@ -244,7 +287,10 @@ export function WhiteboardMinimap({
     elements,
     getTransform,
     isBoardTransparent,
+    minimized,
     offset,
+    renderScene,
+    renderVersion,
     theme,
     viewportHeight,
     viewportWidth,
@@ -305,6 +351,43 @@ export function WhiteboardMinimap({
 
   const label = pageLabel?.trim() || "Page";
 
+  if (minimized) {
+    return (
+      <div
+        className="absolute right-3 bottom-3 z-30 flex h-7 items-center gap-1.5 overflow-hidden rounded-lg border px-2 shadow-lg"
+        style={{
+          backgroundColor: "var(--bg-sidebar)",
+          borderColor: "var(--border-strong)",
+        }}
+      >
+        <MapIcon size={11} strokeWidth={1.7} style={{ color: "var(--text-secondary)" }} />
+        <span
+          className="text-[10px] font-medium"
+          style={{ color: "var(--text-secondary)" }}
+        >
+          {label} map
+        </span>
+        <span
+          className="text-[10px] tabular-nums"
+          style={{ color: "var(--text-muted)" }}
+        >
+          {Math.round(zoom * 100)}%
+        </span>
+        <button
+          type="button"
+          onClick={toggleMinimized}
+          title="Expand minimap"
+          aria-label="Expand minimap"
+          aria-expanded={false}
+          className="ml-0.5 flex h-5 w-5 items-center justify-center rounded transition-colors hover:bg-black/10"
+          style={{ color: "var(--text-secondary)", cursor: "pointer" }}
+        >
+          <ChevronUp size={12} strokeWidth={1.8} />
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div
       className="absolute right-3 bottom-3 z-30 w-[196px] overflow-hidden rounded-xl border shadow-lg"
@@ -314,7 +397,7 @@ export function WhiteboardMinimap({
       }}
     >
       <div
-        className="flex h-6 items-center justify-between gap-2 border-b px-2.5"
+        className="flex h-6 items-center justify-between gap-1 border-b px-2"
         style={{ borderColor: "var(--border-subtle)" }}
       >
         <span
@@ -324,12 +407,25 @@ export function WhiteboardMinimap({
         >
           {label} map
         </span>
-        <span
-          className="shrink-0 text-[10px] tabular-nums"
-          style={{ color: "var(--text-muted)" }}
-        >
-          {Math.round(zoom * 100)}%
-        </span>
+        <div className="flex shrink-0 items-center gap-1">
+          <span
+            className="text-[10px] tabular-nums"
+            style={{ color: "var(--text-muted)" }}
+          >
+            {Math.round(zoom * 100)}%
+          </span>
+          <button
+            type="button"
+            onClick={toggleMinimized}
+            title="Minimize minimap"
+            aria-label="Minimize minimap"
+            aria-expanded={true}
+            className="flex h-4 w-4 items-center justify-center rounded transition-colors hover:bg-black/10"
+            style={{ color: "var(--text-muted)", cursor: "pointer" }}
+          >
+            <ChevronDown size={11} strokeWidth={1.8} />
+          </button>
+        </div>
       </div>
       <div className="p-2">
         <canvas

@@ -17,6 +17,7 @@ import {
   IPC_CHANNELS,
   MAX_IPC_PAYLOAD_BYTES,
   OverlayActionSchema,
+  OverlayPlaceObjectSchema,
   OverlayToolStateSchema,
   RegionRectSchema,
   SaveAutosaveRequestSchema,
@@ -81,6 +82,8 @@ export function registerIpcHandlers(
   overlayManager: OverlayManager,
   metadataDb: MetadataDatabase,
   autosaveManager: AutosaveManager,
+  ensureMainWindow?: (route?: "home" | "whiteboard") => BrowserWindow,
+  requestQuit?: () => void,
 ): void {
   void migrateLegacyRecentProjects(metadataDb);
 
@@ -101,7 +104,13 @@ export function registerIpcHandlers(
   });
 
   ipcMain.handle(IPC_CHANNELS.overlayDeactivate, () => {
-    return overlayManager.deactivate();
+    const main = getMainWindow();
+    const next = overlayManager.deactivate();
+    if ((!main || main.isDestroyed()) && requestQuit) {
+      // Main window was already closed: closing the annotation tab completely exits the app.
+      requestQuit();
+    }
+    return next;
   });
 
   ipcMain.handle(IPC_CHANNELS.overlaySetClickThrough, (_event, enabled: unknown) => {
@@ -134,8 +143,28 @@ export function registerIpcHandlers(
     },
   );
 
+  ipcMain.handle(
+    IPC_CHANNELS.overlayToggleToolbarPopover,
+    (_event, rawPopover: unknown) => {
+      const parsed = ToolbarPopoverSchema.parse(rawPopover);
+      if (parsed === "none") {
+        overlayManager.setToolbarPopover("none");
+      } else {
+        overlayManager.toggleToolbarPopover(parsed);
+      }
+    },
+  );
+
+  ipcMain.handle(IPC_CHANNELS.overlayTriggerUploadImage, () => {
+    overlayManager.triggerUploadImage();
+  });
+
   ipcMain.handle(IPC_CHANNELS.overlayOpenWhiteboard, () => {
     overlayManager.deactivate();
+    if (ensureMainWindow) {
+      ensureMainWindow("whiteboard");
+      return;
+    }
     const main = getMainWindow();
     if (main && !main.isDestroyed()) {
       if (main.isMinimized()) main.restore();
@@ -143,6 +172,25 @@ export function registerIpcHandlers(
       main.focus();
       main.webContents.send(IPC_CHANNELS.overlayNavigateWhiteboard);
     }
+  });
+
+  ipcMain.handle(IPC_CHANNELS.overlayOpenDashboard, () => {
+    overlayManager.deactivate();
+    if (ensureMainWindow) {
+      ensureMainWindow("home");
+      return;
+    }
+    const main = getMainWindow();
+    if (main && !main.isDestroyed()) {
+      if (main.isMinimized()) main.restore();
+      main.show();
+      main.focus();
+      main.webContents.send(IPC_CHANNELS.overlayNavigateDashboard);
+    }
+  });
+
+  ipcMain.handle(IPC_CHANNELS.overlayPlaceObject, (_event, rawObject: unknown) => {
+    overlayManager.sendPlaceObject(OverlayPlaceObjectSchema.parse(rawObject));
   });
 
   ipcMain.handle(IPC_CHANNELS.overlayClear, () => {

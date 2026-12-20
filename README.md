@@ -8,8 +8,11 @@
   <a href="https://github.com/keshabakumar/project-canvas/actions/workflows/ci.yml">
     <img src="https://img.shields.io/badge/CI-passing-22c55e?style=flat-square" alt="CI Status" />
   </a>
-  <img src="https://img.shields.io/badge/tests-49%20passed-3b82f6?style=flat-square" alt="49 tests passed" />
+  <img src="https://img.shields.io/badge/tests-88%20passed-3b82f6?style=flat-square" alt="88 tests passed" />
   <img src="https://img.shields.io/badge/version-0.1.0-6366f1?style=flat-square" alt="Version 0.1.0" />
+  <a href="./LICENSE">
+    <img src="https://img.shields.io/badge/license-MIT-f59e0b?style=flat-square" alt="MIT License" />
+  </a>
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-475569?style=flat-square" alt="Platforms" />
   <img src="https://img.shields.io/badge/storage-100%25%20local%20%26%20offline-0f766e?style=flat-square" alt="100% local and offline" />
 </p>
@@ -124,7 +127,7 @@ Built from scratch on HTML5 Canvas — **no Excalidraw template**.
 | **Canvas & Shape Engine** | Custom HTML5 Canvas studio, DPR-aware overlay engine, geometric draw-and-hold shape recognizer |
 | **PDF & Media** | `pdfjs-dist` (offline rendering), `pdf-lib` (non-destructive export), `MediaRecorder`, `desktopCapturer`, FFmpeg detection |
 | **Storage & Validation** | Built-in `node:sqlite` (WAL mode), `fflate` (ZIP `.pcanvas` archives), Zod `3.25` (IPC & schema validation) |
-| **Monorepo & QA** | pnpm `10` workspaces, Turborepo `2`, Vitest `3` (`49` tests / `9` suites), Prettier, GitHub Actions CI |
+| **Monorepo & QA** | pnpm `10` workspaces, Turborepo `2`, Vitest `3` (`88` tests / `14` suites), Prettier, GitHub Actions CI |
 | **Optional LAN Sync** | Yjs + WebSocket standalone server (`apps/server`) |
 
 ---
@@ -139,8 +142,8 @@ Built from scratch on HTML5 Canvas — **no Excalidraw template**.
 | | `Esc` | Exit annotation overlay (while drawing or frozen) |
 | **Whiteboard Tools** | `V` / `M` / `C` / `H` | Move · Box Select · Circle Select · Hand Pan |
 | | `B` / `K` / `E` / `I` | Brush/Pen · Marker · Eraser · Eyedropper |
-| | `L` / `A` / `R` / `O` | Line · Arrow · Rectangle · Circle/Ellipse |
-| | `T` / `S` / `G` | Type Tool · Sticky Note · Upload PNG Object |
+| | `L` / `A` / `W` / `R` / `O` | Line · Arrow · Cable/Wireless · Rectangle · Circle/Ellipse |
+| | `T` / `S` / `G` / `Shift+O` | Type Tool · Sticky Note · Upload Image · Objects Library |
 | **Editing & Selection** | `[` / `]` | Decrease / increase brush or eraser size |
 | | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy · Cut · Paste |
 | | `Ctrl+D` / `Ctrl+A` | Duplicate · Select all |
@@ -159,7 +162,7 @@ git clone https://github.com/keshabakumar/project-canvas.git
 cd project-canvas
 pnpm install
 
-pnpm test         # Run unit & integration tests (9 files, 49 tests)
+pnpm test         # Run unit & integration tests (14 files, 88 tests)
 pnpm typecheck    # Typecheck all 10 workspaces via Turborepo
 pnpm build        # Build Electron main, sandboxed preload, and Vite renderer
 pnpm dev          # Launch the desktop app locally
@@ -234,10 +237,11 @@ Every `BrowserWindow` runs with `contextIsolation: true`, `nodeIntegration: fals
 | [Testing & QA Plan](./docs/TESTING.md) | Test matrix, critical scenarios, and performance targets |
 | [Release Checklist](./docs/RELEASE-CHECKLIST.md) | Completed features vs. external signing, icons, and OS QA tasks |
 | [Technical Blueprint](./Project_Canvas_Technical_Implementation_Blueprint.md) | Original deep-dive implementation blueprint |
+| [Contributing](./CONTRIBUTING.md) | Setup, verification scripts, and pull request guidelines |
 | [Security Policy](./SECURITY.md) | Security baseline and vulnerability reporting |
 
 ---
 
 ## License
 
-Undecided (`PC-010`). Until a license file is added, all rights are reserved by the author.
+Licensed under the [MIT License](./LICENSE) © 2026 Keshaba Kumar Maharana.

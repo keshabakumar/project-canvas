@@ -2,6 +2,8 @@
   "name": "@project-canvas/desktop",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
+  "author": "Keshaba Kumar Maharana",
   "description": "Project Canvas Electron desktop application",
   "type": "module",
   "main": "./dist-electron/main.js",
@@ -11,7 +13,8 @@
     "build:renderer": "vite build",
     "build": "pnpm run build:electron && pnpm run build:renderer",
     "typecheck": "tsc --noEmit",
-    "package:win": "pnpm run build && electron-builder --win --dir"
+    "package:win": "pnpm run build && electron-builder --win --dir",
+    "package:win:exe": "pnpm run build && electron-builder --win"
   },
   "dependencies": {
     "@project-canvas/drawing-core": "workspace:*",

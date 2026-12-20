@@ -193,10 +193,16 @@ export const SaveAutosaveRequestSchema = z.object({
 export type SaveAutosaveRequest = z.infer<typeof SaveAutosaveRequestSchema>;
 
 export const OverlayToolSchema = z.enum([
+  "select",
+  "marquee",
+  "circle-select",
+  "pan",
   "pen",
   "highlighter",
+  "eyedropper",
   "line",
   "arrow",
+  "cable",
   "rect",
   "round-rect",
   "ellipse",
@@ -210,13 +216,24 @@ export type OverlayTool = z.infer<typeof OverlayToolSchema>;
 export const OverlayToolStateSchema = z.object({
   tool: OverlayToolSchema,
   color: z.string().min(4).max(32),
+  fill: z.string().min(4).max(32).optional(),
   strokeWidth: z.number().min(1).max(32),
   autoShape: z.boolean().optional(),
   borderRadius: z.number().min(0).max(64).optional(),
+  cableType: z.string().min(1).max(32).optional(),
+  brushStyle: z.string().min(1).max(32).optional(),
 });
 export type OverlayToolState = z.infer<typeof OverlayToolStateSchema>;
 
-export const OverlayActionSchema = z.enum(["undo", "redo", "clear"]);
+export const OverlayActionSchema = z.enum([
+  "undo",
+  "redo",
+  "clear",
+  "zoom-in",
+  "zoom-out",
+  "zoom-reset",
+  "delete-selected",
+]);
 export type OverlayAction = z.infer<typeof OverlayActionSchema>;
 
 export const ToolbarOrientationSchema = z.enum(["horizontal", "vertical"]);
@@ -227,8 +244,11 @@ export type ToolbarDockEdge = z.infer<typeof ToolbarDockEdgeSchema>;
 
 export const ToolbarPopoverSchema = z.enum([
   "none",
+  "select",
   "draw",
   "shapes",
+  "cable",
+  "objects",
   "color",
   "actions",
   "displays",
@@ -329,8 +349,16 @@ export const IPC_CHANNELS = {
   overlayGetToolbarDock: "overlay:get-toolbar-dock",
   overlayToolbarDockChanged: "overlay:toolbar-dock-changed",
   overlaySetToolbarPopover: "overlay:set-toolbar-popover",
+  overlayToggleToolbarPopover: "overlay:toggle-toolbar-popover",
+  overlayToggleToolbarPopoverRequested: "overlay:toggle-toolbar-popover-requested",
+  overlayTriggerUploadImage: "overlay:trigger-upload-image",
+  overlayUploadImageRequested: "overlay:upload-image-requested",
   overlayOpenWhiteboard: "overlay:open-whiteboard",
   overlayNavigateWhiteboard: "overlay:navigate-whiteboard",
+  overlayOpenDashboard: "overlay:open-dashboard",
+  overlayNavigateDashboard: "overlay:navigate-dashboard",
+  overlayPlaceObject: "overlay:place-object",
+  overlayPlaceObjectRequested: "overlay:place-object-requested",
   overlayClear: "overlay:clear",
   overlayAction: "overlay:action",
   overlayActionRequested: "overlay:action-requested",
@@ -366,6 +394,14 @@ export const IPC_CHANNELS = {
   themeSet: "theme:set",
 } as const;
 
+export const OverlayPlaceObjectSchema = z.object({
+  name: z.string().min(1).max(120),
+  dataUrl: z.string().min(1).max(MAX_IPC_PAYLOAD_BYTES),
+  width: z.number().positive().max(2048).optional(),
+  height: z.number().positive().max(2048).optional(),
+});
+export type OverlayPlaceObjectPayload = z.infer<typeof OverlayPlaceObjectSchema>;
+
 export interface ToolbarDockState {
   orientation: ToolbarOrientation;
   edge: ToolbarDockEdge;
@@ -381,8 +417,18 @@ export interface DesktopAPI {
     getActiveDisplayId(): Promise<number | null>;
     getToolbarDock(): Promise<ToolbarDockState>;
     setToolbarPopover(popover: ToolbarPopover, size?: ToolbarPopoverSize): Promise<void>;
+    toggleToolbarPopover(popover: Exclude<ToolbarPopover, "none">): Promise<void>;
+    onToggleToolbarPopoverRequested(
+      callback: (popover: ToolbarPopover) => void,
+    ): () => void;
+    triggerUploadImage(): Promise<void>;
+    onUploadImageRequested(callback: () => void): () => void;
     openWhiteboard(): Promise<void>;
     onNavigateWhiteboard(callback: () => void): () => void;
+    openDashboard(): Promise<void>;
+    onNavigateDashboard(callback: () => void): () => void;
+    placeObject(object: OverlayPlaceObjectPayload): Promise<void>;
+    onPlaceObjectRequested(callback: (object: OverlayPlaceObjectPayload) => void): () => void;
     clear(): Promise<void>;
     sendAction(action: OverlayAction): Promise<void>;
     setToolState(state: OverlayToolState): Promise<OverlayToolState>;

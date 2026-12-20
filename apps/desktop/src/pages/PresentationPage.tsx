@@ -11,6 +11,7 @@ import {
   getCableDef,
   getElementBounds,
   getElementCenter,
+  sampleDualSineWaves,
   type CanvasElement,
 } from "@project-canvas/whiteboard";
 import { useAppStore } from "../stores/useAppStore";
@@ -199,13 +200,29 @@ function renderSlideToCanvas(
         ctx.lineTo(mx + ux * 11, my + uy * 11);
         ctx.lineTo(x2, y2);
       } else if (def.style === "wireless") {
-        const mx = (el.x + x2) / 2;
-        const my = (el.y + y2) / 2;
         const dist = Math.hypot(x2 - el.x, y2 - el.y);
-        const angle = Math.atan2(y2 - el.y, x2 - el.x);
-        const bend = Math.min(28, dist * 0.16);
-        ctx.moveTo(el.x, el.y);
-        ctx.quadraticCurveTo(mx - Math.sin(angle) * bend, my + Math.cos(angle) * bend, x2, y2);
+        const { waveA, waveB } = sampleDualSineWaves(
+          el.x,
+          el.y,
+          x2,
+          y2,
+          Math.min(10, Math.max(6, dist * 0.055)),
+          Math.max(2, Math.min(6, Math.round(dist / 65))),
+          52,
+        );
+        const trace = (pts: { x: number; y: number }[]) => {
+          if (pts.length === 0) return;
+          ctx.beginPath();
+          ctx.moveTo(pts[0]!.x, pts[0]!.y);
+          for (let i = 1; i < pts.length; i += 1) ctx.lineTo(pts[i]!.x, pts[i]!.y);
+          ctx.stroke();
+        };
+        trace(waveA);
+        ctx.save();
+        ctx.globalAlpha = el.opacity * 0.72;
+        ctx.lineWidth = Math.max(1.2, (el.strokeWidth || def.width) * 0.85);
+        trace(waveB);
+        ctx.restore();
       } else {
         ctx.moveTo(el.x, el.y);
         ctx.lineTo(x2, y2);

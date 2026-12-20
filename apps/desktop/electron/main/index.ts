@@ -1,6 +1,7 @@
-import { app, BrowserWindow, globalShortcut, session, shell } from "electron";
+import { app, BrowserWindow, globalShortcut, Menu, session, shell } from "electron";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { IPC_CHANNELS } from "@project-canvas/shared-types";
 import { registerIpcHandlers } from "./ipc";
 import { OverlayManager } from "./overlay-manager";
 import { MetadataDatabase } from "./metadata-db";
@@ -13,6 +14,7 @@ const rendererDistDir = path.resolve(__dirname, "../dist");
 let mainWindow: BrowserWindow | null = null;
 let overlayManager: OverlayManager | null = null;
 let metadataDb: MetadataDatabase | null = null;
+let isQuitting = false;
 
 const isDev = Boolean(process.env.VITE_DEV_SERVER_URL);
 
@@ -40,7 +42,7 @@ function createMainWindow(): BrowserWindow {
     title: "Project Canvas",
     show: false,
     backgroundColor: "#111214",
-    autoHideMenuBar: true,
+    autoHideMenuBar: false,
     webPreferences: {
       preload: preloadPath,
       contextIsolation: true,
@@ -49,6 +51,9 @@ function createMainWindow(): BrowserWindow {
       webSecurity: true,
     },
   });
+
+  win.setMenuBarVisibility(false);
+  win.removeMenu();
 
   win.once("ready-to-show", () => {
     win.show();
@@ -68,11 +73,46 @@ function createMainWindow(): BrowserWindow {
   }
 
   win.on("closed", () => {
-    mainWindow = null;
-    // Always restore normal OS mouse control when the main window is closed
-    overlayManager?.deactivate();
+    if (mainWindow === win) {
+      mainWindow = null;
+    }
+    if (!isQuitting && overlayManager) {
+      // Keep the floating annotation tab alive in click-through mode even if
+      // annotation wasn't turned on; closing the annotation tab afterwards quits the app.
+      if (overlayManager.getState() === "inactive") {
+        overlayManager.activateClickThrough();
+      }
+    }
   });
 
+  return win;
+}
+
+function ensureMainWindow(route?: "home" | "whiteboard"): BrowserWindow {
+  const sendRoute = (win: BrowserWindow) => {
+    if (!route || win.isDestroyed()) return;
+    const channel =
+      route === "whiteboard"
+        ? IPC_CHANNELS.overlayNavigateWhiteboard
+        : IPC_CHANNELS.overlayNavigateDashboard;
+    win.webContents.send(channel);
+  };
+
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+    sendRoute(mainWindow);
+    return mainWindow;
+  }
+
+  const win = createMainWindow();
+  mainWindow = win;
+  if (route) {
+    win.webContents.once("did-finish-load", () => {
+      sendRoute(win);
+    });
+  }
   return win;
 }
 
@@ -112,14 +152,16 @@ const singleInstanceLock = app.requestSingleInstanceLock();
 if (!singleInstanceLock) {
   app.quit();
 } else {
+  app.on("before-quit", () => {
+    isQuitting = true;
+  });
+
   app.on("second-instance", () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-    }
+    ensureMainWindow();
   });
 
   void app.whenReady().then(() => {
+    Menu.setApplicationMenu(null);
     configureCsp();
 
     overlayManager = new OverlayManager(
@@ -138,10 +180,30 @@ if (!singleInstanceLock) {
       }),
     );
 
+    overlayManager.setEscapeHandler(() => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        overlayManager?.deactivate();
+      } else {
+        // When running background annotation only, Escape exits drawing mode to
+        // click-through rather than unexpectedly killing the floating tab.
+        overlayManager?.setClickThrough(true);
+      }
+    });
+
     metadataDb = new MetadataDatabase(path.join(app.getPath("userData"), "project-canvas.sqlite"));
     const autosaveManager = new AutosaveManager(path.join(app.getPath("userData"), "recovery"));
 
-    registerIpcHandlers(() => mainWindow, overlayManager, metadataDb, autosaveManager);
+    registerIpcHandlers(
+      () => mainWindow,
+      overlayManager,
+      metadataDb,
+      autosaveManager,
+      ensureMainWindow,
+      () => {
+        isQuitting = true;
+        app.quit();
+      },
+    );
     registerShortcuts(overlayManager);
 
     mainWindow = createMainWindow();
@@ -154,6 +216,7 @@ if (!singleInstanceLock) {
   });
 
   app.on("will-quit", () => {
+    isQuitting = true;
     globalShortcut.unregisterAll();
     overlayManager?.destroy();
     metadataDb?.close();
@@ -161,7 +224,7 @@ if (!singleInstanceLock) {
   });
 
   app.on("window-all-closed", () => {
-    if (process.platform !== "darwin") {
+    if (process.platform !== "darwin" && !overlayManager?.hasOpenToolbar()) {
       app.quit();
     }
   });

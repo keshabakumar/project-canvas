@@ -52,9 +52,13 @@ export function App(): React.ReactElement {
     const unsubscribeNav = window.desktopAPI.overlay.onNavigateWhiteboard(() => {
       useAppStore.getState().setRoute("whiteboard");
     });
+    const unsubscribeDash = window.desktopAPI.overlay.onNavigateDashboard(() => {
+      useAppStore.getState().setRoute("home");
+    });
     return () => {
       unsubscribe();
       unsubscribeNav();
+      unsubscribeDash();
     };
   }, [setAppInfo, setDisplays, setOverlayState]);
 

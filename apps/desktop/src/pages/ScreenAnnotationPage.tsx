@@ -220,6 +220,10 @@ export function ScreenAnnotationPage(): React.ReactElement {
               <span className="keycap">Ctrl+Shift+F</span>
               <span>Freeze screen</span>
             </div>
+            <div className="flex items-center gap-2">
+              <span className="keycap">Shift+O</span>
+              <span>Objects library</span>
+            </div>
           </div>
         </div>
 

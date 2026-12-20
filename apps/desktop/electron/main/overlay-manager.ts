@@ -6,6 +6,7 @@ import {
   transitionOverlayState,
   type OverlayAction,
   type OverlayEvent,
+  type OverlayPlaceObjectPayload,
   type OverlayState,
   type OverlayToolState,
   type ToolbarDockState,
@@ -15,8 +16,10 @@ import {
 import { createOverlayAdapter, type OverlayAdapter } from "../platform/overlay-adapter";
 
 const TOOLBAR_THICKNESS = 44;
-const TOOLBAR_LENGTH_SINGLE = 366;
-const TOOLBAR_LENGTH_MULTI = 398;
+// Sized generously so the compact pill (all categorized tools + Zoom + Objects +
+// Upload + FG/BG swatches + Undo/Redo + Dashboard + Whiteboard + Exit) never clips.
+const TOOLBAR_LENGTH_SINGLE = 584;
+const TOOLBAR_LENGTH_MULTI = 614;
 const TOOLBAR_EDGE_MARGIN = 14;
 
 export interface WindowTarget {
@@ -38,10 +41,14 @@ export class OverlayManager {
   private toolState: OverlayToolState = {
     tool: "pen",
     color: "#ef4444",
+    fill: "transparent",
     strokeWidth: 3.5,
     autoShape: true,
     borderRadius: 0,
+    cableType: "straight",
+    brushStyle: "ballpoint",
   };
+  private escapeHandler: (() => void) | null = null;
   private readonly adapter: OverlayAdapter;
   private readonly listeners = new Set<(state: OverlayState) => void>();
 
@@ -69,6 +76,18 @@ export class OverlayManager {
     return this.toolbarDock;
   }
 
+  hasOpenToolbar(): boolean {
+    return Boolean(
+      this.toolbarWindow &&
+        !this.toolbarWindow.isDestroyed() &&
+        this.toolbarWindow.isVisible(),
+    );
+  }
+
+  setEscapeHandler(handler: () => void): void {
+    this.escapeHandler = handler;
+  }
+
   onStateChanged(listener: (state: OverlayState) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
@@ -78,7 +97,21 @@ export class OverlayManager {
     const shouldTrapEscape = state === "drawing" || state === "frozen";
     if (shouldTrapEscape && !this.escapeRegistered) {
       this.escapeRegistered = globalShortcut.register("Escape", () => {
-        this.deactivate();
+        if (this.toolbarPopover !== "none") {
+          this.setToolbarPopover("none");
+          if (this.toolbarWindow && !this.toolbarWindow.isDestroyed()) {
+            this.toolbarWindow.webContents.send(
+              IPC_CHANNELS.overlayToggleToolbarPopoverRequested,
+              this.toolbarPopover,
+            );
+          }
+          return;
+        }
+        if (this.escapeHandler) {
+          this.escapeHandler();
+        } else {
+          this.deactivate();
+        }
       });
     } else if (!shouldTrapEscape && this.escapeRegistered) {
       globalShortcut.unregister("Escape");
@@ -423,6 +456,11 @@ export class OverlayManager {
     return this.applyEvent("ACTIVATE", displayId);
   }
 
+  activateClickThrough(displayId?: number): OverlayState {
+    this.applyEvent("ACTIVATE", displayId);
+    return this.applyEvent("ENTER_CLICK_THROUGH", displayId);
+  }
+
   deactivate(): OverlayState {
     return this.applyEvent("DEACTIVATE");
   }
@@ -471,24 +509,36 @@ export class OverlayManager {
     // measured popover size, so content is never clipped at the window edge.
     const fallbackHeight =
       popover === "color"
-        ? 128
-        : popover === "draw"
-          ? 116
-          : popover === "shapes"
-            ? 114
-            : popover === "actions"
-              ? 140
-              : Math.min(220, displayCount * 34 + 24);
+        ? 216
+        : popover === "select"
+          ? 92
+          : popover === "draw"
+            ? 248
+            : popover === "shapes"
+              ? 152
+              : popover === "cable"
+                ? 258
+                : popover === "objects"
+                  ? 288
+                  : popover === "actions"
+                    ? 210
+                    : Math.min(220, displayCount * 34 + 24);
     const fallbackWidth =
       popover === "color"
-        ? 144
-        : popover === "draw"
-          ? 168
-          : popover === "shapes"
-            ? 164
-            : popover === "actions"
-              ? 160
-              : 186;
+        ? 212
+        : popover === "select"
+          ? 172
+          : popover === "draw"
+            ? 228
+            : popover === "shapes"
+              ? 180
+              : popover === "cable"
+                ? 216
+                : popover === "objects"
+                  ? 280
+                  : popover === "actions"
+                    ? 178
+                    : 186;
     const popoverHeight =
       size && size.height > 0 ? Math.ceil(size.height) : fallbackHeight;
     const popoverWidth = size && size.width > 0 ? Math.ceil(size.width) : fallbackWidth;
@@ -552,6 +602,31 @@ export class OverlayManager {
     if (this.overlayWindow && !this.overlayWindow.isDestroyed()) {
       this.overlayWindow.webContents.send(IPC_CHANNELS.overlayActionRequested, action);
     }
+  }
+
+  sendPlaceObject(object: OverlayPlaceObjectPayload): void {
+    if (this.overlayWindow && !this.overlayWindow.isDestroyed()) {
+      this.overlayWindow.webContents.send(IPC_CHANNELS.overlayPlaceObjectRequested, object);
+    }
+  }
+
+  toggleToolbarPopover(popover: Exclude<ToolbarPopover, "none">): void {
+    if (!this.toolbarWindow || this.toolbarWindow.isDestroyed()) return;
+    this.adapter.raiseToolbar(this.toolbarWindow);
+    this.toolbarWindow.webContents.send(
+      IPC_CHANNELS.overlayToggleToolbarPopoverRequested,
+      popover,
+    );
+  }
+
+  triggerUploadImage(): void {
+    if (!this.toolbarWindow || this.toolbarWindow.isDestroyed()) return;
+    this.adapter.raiseToolbar(this.toolbarWindow);
+    this.toolbarWindow.webContents.send(IPC_CHANNELS.overlayUploadImageRequested);
+  }
+
+  getToolbarPopover(): ToolbarPopover {
+    return this.toolbarPopover;
   }
 
   clear(): void {

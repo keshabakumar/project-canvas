@@ -5,10 +5,16 @@ export interface Point {
 }
 
 export type AnnotationTool =
+  | "select"
+  | "marquee"
+  | "circle-select"
+  | "pan"
   | "pen"
   | "highlighter"
+  | "eyedropper"
   | "line"
   | "arrow"
+  | "cable"
   | "rect"
   | "round-rect"
   | "ellipse"
@@ -21,6 +27,7 @@ export interface AnnotationStroke {
   id: string;
   tool: Exclude<AnnotationTool, "eraser">;
   color: string;
+  fill?: string;
   width: number;
   opacity: number;
   points: Point[];
@@ -30,6 +37,16 @@ export interface AnnotationStroke {
   control?: Point;
   /** Optional custom arrowhead wing length in px (set by auto-shape arrows). */
   headSize?: number;
+  /** Optional corner radius for rect tool. */
+  borderRadius?: number;
+  /** Optional pen writing style ("ballpoint" | "calligraphy" | "fountain" | "pencil" | "marker" | "dashed"). */
+  brushStyle?: string;
+  /** Optional cable type when tool === "cable". */
+  cableType?: string;
+  /** Optional image data URL when placing an object/PNG on the overlay. */
+  imageDataUrl?: string;
+  /** Optional device/image label. */
+  label?: string;
 }
 
 export const ANNOTATION_COLORS = [
@@ -68,6 +85,20 @@ export function hitTestStroke(stroke: AnnotationStroke, point: Point, tolerance 
       point.x <= first.x + w + threshold &&
       point.y >= first.y - threshold &&
       point.y <= first.y + h + threshold
+    );
+  }
+  if (stroke.imageDataUrl && stroke.points.length >= 2) {
+    const a = stroke.points[0]!;
+    const b = stroke.points[1]!;
+    const minX = Math.min(a.x, b.x);
+    const minY = Math.min(a.y, b.y);
+    const maxX = Math.max(a.x, b.x);
+    const maxY = Math.max(a.y, b.y);
+    return (
+      point.x >= minX - threshold &&
+      point.x <= maxX + threshold &&
+      point.y >= minY - threshold &&
+      point.y <= maxY + threshold
     );
   }
   if (stroke.points.length === 1) {

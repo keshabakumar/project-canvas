@@ -20,12 +20,57 @@ export interface ObjectLibraryItem {
 
 const STORAGE_KEY = "project-canvas-object-library-v1";
 
+/** Default max dimension (px) for labeled built-in device stamps. */
+export const BUILT_IN_OBJECT_MAX_DIMENSION = 44;
+/** Uploaded / unlabeled reference images keep a roomier insertion size. */
+export const DEFAULT_IMAGE_MAX_WIDTH = 240;
+
+export interface PlacedImageSize {
+  width: number;
+  height: number;
+}
+
+/**
+ * Computes the initial world size for a placed image. Labeled built-in devices
+ * are scaled down to a compact ~44px icon; uploaded images keep the larger default.
+ */
+export function computePlacedImageSize(
+  naturalWidth: number,
+  naturalHeight: number,
+  withLabel: boolean,
+): PlacedImageSize {
+  const nw =
+    Number.isFinite(naturalWidth) && naturalWidth > 0 ? naturalWidth : 120;
+  const nh =
+    Number.isFinite(naturalHeight) && naturalHeight > 0 ? naturalHeight : 120;
+  const ratio = nh / nw;
+
+  if (withLabel) {
+    const scale = Math.min(1, BUILT_IN_OBJECT_MAX_DIMENSION / Math.max(nw, nh));
+    return {
+      width: Math.max(16, Math.round(nw * scale)),
+      height: Math.max(16, Math.round(nh * scale)),
+    };
+  }
+
+  const w = Math.min(DEFAULT_IMAGE_MAX_WIDTH, Math.max(64, nw));
+  const h = Math.max(48, Math.round(w * ratio));
+  return { width: w, height: h };
+}
+
 function svgDataUrl(svgBody: string, viewBox = "0 0 64 64"): string {
   const full = `<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="${viewBox}" fill="none">${svgBody}</svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(full)}`;
 }
 
-function badge(text: string, x: number, y: number, w: number, bg: string, fg = "#ffffff"): string {
+function badge(
+  text: string,
+  x: number,
+  y: number,
+  w: number,
+  bg: string,
+  fg = "#ffffff",
+): string {
   return `<rect x="${x}" y="${y}" width="${w}" height="14" rx="3" fill="${bg}"/><text x="${x + w / 2}" y="${y + 10.2}" font-family="Arial,sans-serif" font-size="8.5" font-weight="700" fill="${fg}" text-anchor="middle">${text}</text>`;
 }
 
@@ -87,10 +132,13 @@ export const CABLE_LIBRARY_ITEMS: CableLibraryItem[] = [
   {
     id: "cable-wireless",
     cableType: "wireless",
-    name: "Wireless (Wi-Fi)",
+    name: "Wireless (Dual Sine Wave)",
     shortName: "Wireless",
     dataUrl: svgDataUrl(
-      `<path d="M8 40Q32 10 56 40" stroke="#2dd4bf" stroke-width="4" stroke-dasharray="5 5" stroke-linecap="round"/><path d="M22 36a13 13 0 0 1 20 0M27 42a6 6 0 0 1 10 0" stroke="#5eead4" stroke-width="2.5" stroke-linecap="round"/><circle cx="32" cy="46" r="2.6" fill="#2dd4bf"/>`,
+      `<path d="M6 32 Q12 14 18 32 T30 32 T42 32 T54 32" stroke="#2dd4bf" stroke-width="3.2" stroke-linecap="round" fill="none"/>
+       <path d="M6 32 Q12 50 18 32 T30 32 T42 32 T54 32" stroke="#38bdf8" stroke-width="2.8" stroke-opacity="0.82" stroke-linecap="round" fill="none"/>
+       <circle cx="6" cy="32" r="2.8" fill="#2dd4bf"/>
+       <circle cx="54" cy="32" r="2.8" fill="#2dd4bf"/>`,
     ),
   },
   {
@@ -523,7 +571,10 @@ export function saveStoredObjects(items: ObjectLibraryItem[]): boolean {
   }
 }
 
-export function createObjectItem(name: string, dataUrl: string): ObjectLibraryItem {
+export function createObjectItem(
+  name: string,
+  dataUrl: string,
+): ObjectLibraryItem {
   const cleanName = name.replace(/\.[^.]+$/, "").slice(0, 32) || "Object";
   return {
     id: `obj-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,

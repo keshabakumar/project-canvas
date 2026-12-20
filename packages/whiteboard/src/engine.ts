@@ -1,3 +1,74 @@
+import {
+  DEFAULT_TEXT_FONT_SIZE,
+  TEXT_PADDING_X,
+  TEXT_PADDING_Y,
+  getTextFontFamily,
+  textLineHeight,
+  type TextFontStyle,
+} from "./text-layout";
+
+export type BrushStyle =
+  | "ballpoint"
+  | "calligraphy"
+  | "fountain"
+  | "pencil"
+  | "marker"
+  | "dashed";
+
+export interface BrushStyleDef {
+  id: BrushStyle;
+  label: string;
+  description: string;
+}
+
+export const BRUSH_STYLES: BrushStyleDef[] = [
+  { id: "ballpoint", label: "Classic", description: "Smooth uniform round pen" },
+  { id: "calligraphy", label: "Calligraphy", description: "Angled flat chisel nib" },
+  { id: "fountain", label: "Fountain", description: "Tapered variable ink width" },
+  { id: "pencil", label: "Pencil", description: "Soft graphite sketch stroke" },
+  { id: "marker", label: "Brush", description: "Wide soft translucent marker" },
+  { id: "dashed", label: "Dashed", description: "Dashed annotation ink" },
+];
+
+/**
+ * Computes two opposite-phase intersecting sinusoidal waves along the axis from
+ * (x1, y1) to (x2, y2) for crisp wireless RF signal links.
+ */
+export function sampleDualSineWaves(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  amplitude = 8,
+  cycles = 3,
+  samples = 48,
+): { waveA: CanvasPoint[]; waveB: CanvasPoint[] } {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.hypot(dx, dy);
+  if (len < 1e-3) {
+    return { waveA: [{ x: x1, y: y1 }], waveB: [{ x: x1, y: y1 }] };
+  }
+  const nx = -dy / len;
+  const ny = dx / len;
+  const safeCycles = Math.max(1.5, Math.min(8, cycles));
+  const safeAmp = Math.max(3, Math.min(amplitude, len * 0.14));
+  const waveA: CanvasPoint[] = [];
+  const waveB: CanvasPoint[] = [];
+
+  for (let i = 0; i <= samples; i += 1) {
+    const t = i / samples;
+    const bx = x1 + dx * t;
+    const by = y1 + dy * t;
+    // Slight taper at the very ends so both waves meet cleanly at device edges
+    const env = Math.sin(t * Math.PI);
+    const offset = Math.sin(t * safeCycles * Math.PI * 2) * safeAmp * (0.2 + 0.8 * Math.min(1, env * 2.5));
+    waveA.push({ x: bx + nx * offset, y: by + ny * offset });
+    waveB.push({ x: bx - nx * offset, y: by - ny * offset });
+  }
+  return { waveA, waveB };
+}
+
 export type CanvasTool =
   | "select"
   | "marquee"
@@ -191,6 +262,16 @@ export interface CanvasElement {
   points?: CanvasPoint[];
   sharp?: boolean;
   text?: string;
+  /** Text tool font size in world pixels; defaults to 18 for older scenes. */
+  fontSize?: number;
+  /** Text font style preset. */
+  fontFamily?: TextFontStyle;
+  /** Bold weight toggle for text elements. */
+  fontBold?: boolean;
+  /** Italic toggle for text elements. */
+  fontItalic?: boolean;
+  /** Writing brush style for pen/freehand elements. */
+  brushStyle?: BrushStyle;
   imageDataUrl?: string;
   /** When true, displays `name` directly beneath the device image on the canvas. */
   showLabel?: boolean;
@@ -264,7 +345,10 @@ export function createElementId(): string {
   return `el-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-export function defaultLayerLabel(type: CanvasElement["type"], index: number): string {
+export function defaultLayerLabel(
+  type: CanvasElement["type"],
+  index: number,
+): string {
   const labels: Record<CanvasElement["type"], string> = {
     pen: "Brush stroke",
     marker: "Marker",
@@ -285,7 +369,10 @@ export function defaultLayerLabel(type: CanvasElement["type"], index: number): s
 /**
  * Generates the next serial-numbered label for a placed device, e.g. "Router 1", "Router 2".
  */
-export function nextDeviceLabel(elements: CanvasElement[], baseName: string): string {
+export function nextDeviceLabel(
+  elements: CanvasElement[],
+  baseName: string,
+): string {
   const clean = baseName.trim() || "Device";
   const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const re = new RegExp(`^${escaped}\\s+(\\d+)$`, "i");
@@ -308,16 +395,28 @@ export function nextDeviceLabel(elements: CanvasElement[], baseName: string): st
   return `${clean} ${Math.max(1, maxNum) + 1}`;
 }
 
-function portPrefixFor(deviceName: string | undefined, cableType: CableType, isDst: boolean): { prefix: string; startIndex: number } {
-  if (cableType === "wireless") return isDst ? { prefix: "Wi-Fi ", startIndex: 1 } : { prefix: "WLAN", startIndex: 0 };
-  if (cableType === "console") return isDst ? { prefix: "RS-232/", startIndex: 0 } : { prefix: "Con", startIndex: 0 };
+function portPrefixFor(
+  deviceName: string | undefined,
+  cableType: CableType,
+  isDst: boolean,
+): { prefix: string; startIndex: number } {
+  if (cableType === "wireless")
+    return isDst
+      ? { prefix: "Wi-Fi ", startIndex: 1 }
+      : { prefix: "WLAN", startIndex: 0 };
+  if (cableType === "console")
+    return isDst
+      ? { prefix: "RS-232/", startIndex: 0 }
+      : { prefix: "Con", startIndex: 0 };
   if (cableType === "serial") return { prefix: "Se0/0/", startIndex: 0 };
   if (cableType === "fiber") return { prefix: "Te0/", startIndex: 1 };
   if (cableType === "coaxial") return { prefix: "Coax0/", startIndex: 0 };
   if (cableType === "vpn-tunnel") return { prefix: "Tun", startIndex: 0 };
   const lower = (deviceName ?? "").toLowerCase();
-  if (/switch|wlc|load\s*bal/.test(lower)) return { prefix: "Fa0/", startIndex: 1 };
-  if (/pc|laptop|server|phone|printer|mobile|database/.test(lower)) return { prefix: "Eth", startIndex: 0 };
+  if (/switch|wlc|load\s*bal/.test(lower))
+    return { prefix: "Fa0/", startIndex: 1 };
+  if (/pc|laptop|server|phone|printer|mobile|database/.test(lower))
+    return { prefix: "Eth", startIndex: 0 };
   return { prefix: "Gi0/", startIndex: 0 };
 }
 
@@ -336,8 +435,10 @@ export function nextInterfaceLabel(
   if (deviceId) {
     for (const el of elements) {
       if (el.type !== "cable") continue;
-      if (el.srcDeviceId === deviceId && el.srcInterface) used.add(el.srcInterface.toLowerCase());
-      if (el.dstDeviceId === deviceId && el.dstInterface) used.add(el.dstInterface.toLowerCase());
+      if (el.srcDeviceId === deviceId && el.srcInterface)
+        used.add(el.srcInterface.toLowerCase());
+      if (el.dstDeviceId === deviceId && el.dstInterface)
+        used.add(el.dstInterface.toLowerCase());
     }
   }
   for (let i = startIndex; i < startIndex + 64; i += 1) {
@@ -348,9 +449,12 @@ export function nextInterfaceLabel(
 }
 
 /**
- * Keeps cable endpoints glued to the centers of any connected devices after moves/nudges.
+ * Keeps cable endpoints glued to the edges of any connected devices after moves,
+ * resizes, rotations, or when older center-attached cables are loaded.
  */
-export function syncConnectedCables(elements: CanvasElement[]): CanvasElement[] {
+export function syncConnectedCables(
+  elements: CanvasElement[],
+): CanvasElement[] {
   const byId = new Map<string, CanvasElement>();
   for (const el of elements) byId.set(el.id, el);
   let changed = false;
@@ -358,10 +462,32 @@ export function syncConnectedCables(elements: CanvasElement[]): CanvasElement[] 
     if (el.type !== "cable" || (!el.srcDeviceId && !el.dstDeviceId)) return el;
     const src = el.srcDeviceId ? byId.get(el.srcDeviceId) : undefined;
     const dst = el.dstDeviceId ? byId.get(el.dstDeviceId) : undefined;
-    const x1 = src ? getElementCenter(src).x : el.x;
-    const y1 = src ? getElementCenter(src).y : el.y;
-    const x2 = dst ? getElementCenter(dst).x : el.x + el.width;
-    const y2 = dst ? getElementCenter(dst).y : el.y + el.height;
+    if (!src && !dst) return el;
+
+    const rawStart: CanvasPoint = { x: el.x, y: el.y };
+    const rawEnd: CanvasPoint = { x: el.x + el.width, y: el.y + el.height };
+    let x1 = rawStart.x;
+    let y1 = rawStart.y;
+    let x2 = rawEnd.x;
+    let y2 = rawEnd.y;
+
+    if (src && dst) {
+      const start = getElementEdgePoint(src, getElementCenter(dst));
+      const end = getElementEdgePoint(dst, getElementCenter(src));
+      x1 = start.x;
+      y1 = start.y;
+      x2 = end.x;
+      y2 = end.y;
+    } else if (src) {
+      const end = getElementEdgePoint(src, rawEnd);
+      x1 = end.x;
+      y1 = end.y;
+    } else if (dst) {
+      const end = getElementEdgePoint(dst, rawStart);
+      x2 = end.x;
+      y2 = end.y;
+    }
+
     if (
       Math.abs(x1 - el.x) < 0.01 &&
       Math.abs(y1 - el.y) < 0.01 &&
@@ -377,7 +503,11 @@ export function syncConnectedCables(elements: CanvasElement[]): CanvasElement[] 
 }
 
 export function getElementBounds(el: CanvasElement): Bounds {
-  if ((el.type === "pen" || el.type === "marker") && el.points && el.points.length > 0) {
+  if (
+    (el.type === "pen" || el.type === "marker") &&
+    el.points &&
+    el.points.length > 0
+  ) {
     let minX = Infinity;
     let minY = Infinity;
     let maxX = -Infinity;
@@ -437,7 +567,10 @@ export function getElementBounds(el: CanvasElement): Bounds {
   };
 }
 
-export function getHandlePositions(bounds: Bounds, pad = 0): Record<ResizeHandle, CanvasPoint> {
+export function getHandlePositions(
+  bounds: Bounds,
+  pad = 0,
+): Record<ResizeHandle, CanvasPoint> {
   const x1 = bounds.x - pad;
   const y1 = bounds.y - pad;
   const x2 = bounds.x + bounds.width + pad;
@@ -461,6 +594,45 @@ export function getElementCenter(el: CanvasElement): CanvasPoint {
   return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
 }
 
+/**
+ * Intersects the ray from an element's center toward `toward` with its (optionally rotated)
+ * rectangular image/shape boundary. Cable endpoints use this to land on the device edge
+ * instead of running underneath the artwork to its center.
+ */
+export function getElementEdgePoint(
+  el: CanvasElement,
+  toward: CanvasPoint,
+): CanvasPoint {
+  const b = getElementBounds(el);
+  const center: CanvasPoint = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  const dxWorld = toward.x - center.x;
+  const dyWorld = toward.y - center.y;
+  if (Math.abs(dxWorld) < 1e-6 && Math.abs(dyWorld) < 1e-6) return center;
+
+  let dx = dxWorld;
+  let dy = dyWorld;
+  if (el.rotation) {
+    const rad = (-el.rotation * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    dx = dxWorld * cos - dyWorld * sin;
+    dy = dxWorld * sin + dyWorld * cos;
+  }
+
+  const hw = Math.max(0.5, b.width / 2);
+  const hh = Math.max(0.5, b.height / 2);
+  const tx = Math.abs(dx) > 1e-6 ? hw / Math.abs(dx) : Infinity;
+  const ty = Math.abs(dy) > 1e-6 ? hh / Math.abs(dy) : Infinity;
+  const t = Math.min(tx, ty);
+  if (!Number.isFinite(t)) return center;
+
+  const local: CanvasPoint = { x: center.x + dx * t, y: center.y + dy * t };
+  return el.rotation ? rotatePointAround(local, center, el.rotation) : local;
+}
+
+/** Vertical center offset of a device label pill below its image bounds. */
+export const DEVICE_LABEL_OFFSET_Y = 13;
+
 export function rotatePointAround(
   pt: CanvasPoint,
   center: CanvasPoint,
@@ -477,7 +649,11 @@ export function rotatePointAround(
   };
 }
 
-export function getRotationHandlePosition(bounds: Bounds, pad = 0, stemOffset = 24): CanvasPoint {
+export function getRotationHandlePosition(
+  bounds: Bounds,
+  pad = 0,
+  stemOffset = 24,
+): CanvasPoint {
   return {
     x: bounds.x + bounds.width / 2,
     y: bounds.y - pad - stemOffset,
@@ -491,7 +667,9 @@ export function hitTestRotationHandle(
 ): boolean {
   const b = getElementBounds(el);
   const center = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
-  const localPt = el.rotation ? rotatePointAround(pt, center, -el.rotation) : pt;
+  const localPt = el.rotation
+    ? rotatePointAround(pt, center, -el.rotation)
+    : pt;
   const handle = getRotationHandlePosition(b, 6 / zoom, 24 / zoom);
   return Math.hypot(localPt.x - handle.x, localPt.y - handle.y) <= 10 / zoom;
 }
@@ -501,16 +679,29 @@ export function hitTestResizeHandle(
   pt: CanvasPoint,
   zoom: number,
 ): ResizeHandle | null {
-  if (el.type === "pen" || el.type === "marker" || el.type === "line" || el.type === "arrow" || el.type === "cable") {
+  if (
+    el.type === "pen" ||
+    el.type === "marker" ||
+    el.type === "line" ||
+    el.type === "arrow" ||
+    el.type === "cable"
+  ) {
     return null;
   }
   const b = getElementBounds(el);
   const center = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
-  const localPt = el.rotation ? rotatePointAround(pt, center, -el.rotation) : pt;
+  const localPt = el.rotation
+    ? rotatePointAround(pt, center, -el.rotation)
+    : pt;
   const handles = getHandlePositions(b, 6 / zoom);
   const radius = 8 / zoom;
-  for (const [key, pos] of Object.entries(handles) as Array<[ResizeHandle, CanvasPoint]>) {
-    if (Math.abs(localPt.x - pos.x) <= radius && Math.abs(localPt.y - pos.y) <= radius) {
+  for (const [key, pos] of Object.entries(handles) as Array<
+    [ResizeHandle, CanvasPoint]
+  >) {
+    if (
+      Math.abs(localPt.x - pos.x) <= radius &&
+      Math.abs(localPt.y - pos.y) <= radius
+    ) {
       return key;
     }
   }
@@ -553,7 +744,11 @@ export function resizeElementFromHandle(
   };
 }
 
-export function moveElement(el: CanvasElement, dx: number, dy: number): CanvasElement {
+export function moveElement(
+  el: CanvasElement,
+  dx: number,
+  dy: number,
+): CanvasElement {
   if (el.points) {
     return {
       ...el,
@@ -565,7 +760,10 @@ export function moveElement(el: CanvasElement, dx: number, dy: number): CanvasEl
   return { ...el, x: el.x + dx, y: el.y + dy };
 }
 
-export function duplicateElement(el: CanvasElement, offset = 24): CanvasElement {
+export function duplicateElement(
+  el: CanvasElement,
+  offset = 24,
+): CanvasElement {
   const moved = moveElement(el, offset, offset);
   return {
     ...moved,
@@ -574,16 +772,27 @@ export function duplicateElement(el: CanvasElement, offset = 24): CanvasElement 
   };
 }
 
-function pointToSegmentDistance(pt: CanvasPoint, a: CanvasPoint, b: CanvasPoint): number {
+function pointToSegmentDistance(
+  pt: CanvasPoint,
+  a: CanvasPoint,
+  b: CanvasPoint,
+): number {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const lenSq = dx * dx + dy * dy;
   if (lenSq === 0) return Math.hypot(pt.x - a.x, pt.y - a.y);
-  const t = Math.max(0, Math.min(1, ((pt.x - a.x) * dx + (pt.y - a.y) * dy) / lenSq));
+  const t = Math.max(
+    0,
+    Math.min(1, ((pt.x - a.x) * dx + (pt.y - a.y) * dy) / lenSq),
+  );
   return Math.hypot(pt.x - (a.x + t * dx), pt.y - (a.y + t * dy));
 }
 
-export function hitTestElement(el: CanvasElement, pt: CanvasPoint, tolerance = 8): boolean {
+export function hitTestElement(
+  el: CanvasElement,
+  pt: CanvasPoint,
+  tolerance = 8,
+): boolean {
   if (el.visible === false) return false;
 
   const bCenter = getElementCenter(el);
@@ -595,7 +804,11 @@ export function hitTestElement(el: CanvasElement, pt: CanvasPoint, tolerance = 8
     };
   }
 
-  if ((el.type === "pen" || el.type === "marker") && el.points && el.points.length > 0) {
+  if (
+    (el.type === "pen" || el.type === "marker") &&
+    el.points &&
+    el.points.length > 0
+  ) {
     const threshold = Math.max(tolerance, el.strokeWidth);
     if (el.points.length === 1) {
       const first = el.points[0]!;
@@ -649,7 +862,10 @@ export function hitTestElement(el: CanvasElement, pt: CanvasPoint, tolerance = 8
   );
 }
 
-export function elementsInMarquee(elements: CanvasElement[], rect: Bounds): string[] {
+export function elementsInMarquee(
+  elements: CanvasElement[],
+  rect: Bounds,
+): string[] {
   const rx1 = Math.min(rect.x, rect.x + rect.width);
   const ry1 = Math.min(rect.y, rect.y + rect.height);
   const rx2 = Math.max(rect.x, rect.x + rect.width);
@@ -659,7 +875,12 @@ export function elementsInMarquee(elements: CanvasElement[], rect: Bounds): stri
     .filter((el) => el.visible !== false && !el.locked)
     .filter((el) => {
       const b = getElementBounds(el);
-      return !(b.x + b.width < rx1 || b.x > rx2 || b.y + b.height < ry1 || b.y > ry2);
+      return !(
+        b.x + b.width < rx1 ||
+        b.x > rx2 ||
+        b.y + b.height < ry1 ||
+        b.y > ry2
+      );
     })
     .map((el) => el.id);
 }
@@ -667,7 +888,10 @@ export function elementsInMarquee(elements: CanvasElement[], rect: Bounds): stri
 /**
  * Selects visible, unlocked elements intersecting an ellipse/circle selection region.
  */
-export function elementsInEllipse(elements: CanvasElement[], rect: Bounds): string[] {
+export function elementsInEllipse(
+  elements: CanvasElement[],
+  rect: Bounds,
+): string[] {
   const rx = Math.abs(rect.width) / 2;
   const ry = Math.abs(rect.height) / 2;
   if (rx < 1 || ry < 1) return [];
@@ -678,7 +902,11 @@ export function elementsInEllipse(elements: CanvasElement[], rect: Bounds): stri
   return elements
     .filter((el) => el.visible !== false && !el.locked)
     .filter((el) => {
-      if ((el.type === "pen" || el.type === "marker") && el.points && el.points.length > 0) {
+      if (
+        (el.type === "pen" || el.type === "marker") &&
+        el.points &&
+        el.points.length > 0
+      ) {
         return el.points.some((p) => {
           const nx = (p.x - cx) / rx;
           const ny = (p.y - cy) / ry;
@@ -696,7 +924,10 @@ export function elementsInEllipse(elements: CanvasElement[], rect: Bounds): stri
     .map((el) => el.id);
 }
 
-export function getSelectionBounds(elements: CanvasElement[], ids: string[]): Bounds | null {
+export function getSelectionBounds(
+  elements: CanvasElement[],
+  ids: string[],
+): Bounds | null {
   const set = new Set(ids);
   let minX = Infinity;
   let minY = Infinity;
@@ -757,18 +988,53 @@ export function exportSceneToSvg(
   const body = visible
     .map((el) => {
       let inner = "";
-      if ((el.type === "pen" || el.type === "marker") && el.points && el.points.length > 0) {
+      if (
+        (el.type === "pen" || el.type === "marker") &&
+        el.points &&
+        el.points.length > 0
+      ) {
         const d = el.points
-          .map((p, idx) => `${idx === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+          .map(
+            (p, idx) =>
+              `${idx === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`,
+          )
           .join(" ");
-        inner = `<path d="${d}" fill="none" stroke="${escapeXml(el.stroke)}" stroke-width="${el.strokeWidth}" stroke-linecap="round" stroke-linejoin="round" opacity="${el.opacity}" />`;
+        const style = el.brushStyle ?? (el.type === "marker" ? "marker" : "ballpoint");
+        const effOpacity =
+          style === "pencil"
+            ? el.opacity * 0.72
+            : style === "marker"
+              ? Math.min(0.5, el.opacity)
+              : el.opacity;
+        const dashAttr =
+          style === "dashed"
+            ? ` stroke-dasharray="${(el.strokeWidth * 2.5).toFixed(1)} ${(el.strokeWidth * 1.9).toFixed(1)}"`
+            : "";
+        const sw =
+          style === "marker"
+            ? el.strokeWidth * 1.6
+            : style === "calligraphy"
+              ? el.strokeWidth * 1.35
+              : el.strokeWidth;
+        inner = `<path d="${d}" fill="none" stroke="${escapeXml(el.stroke)}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"${dashAttr} opacity="${effOpacity}" />`;
       } else if (el.type === "cable") {
         const def = getCableDef(el.cableType);
         const x2 = el.x + el.width;
         const y2 = el.y + el.height;
-        const isDarkBg = !backgroundColor || (backgroundColor !== "transparent" && isDarkHexColor(backgroundColor));
-        const cableColor = el.stroke && el.stroke !== "transparent" ? el.stroke : isDarkBg ? def.colorDark : def.colorLight;
-        const dashAttr = def.dash.length > 0 ? ` stroke-dasharray="${def.dash.join(" ")}"` : "";
+        const isDarkBg =
+          !backgroundColor ||
+          (backgroundColor !== "transparent" &&
+            isDarkHexColor(backgroundColor));
+        const cableColor =
+          el.stroke && el.stroke !== "transparent"
+            ? el.stroke
+            : isDarkBg
+              ? def.colorDark
+              : def.colorLight;
+        const dashAttr =
+          def.dash.length > 0
+            ? ` stroke-dasharray="${def.dash.join(" ")}"`
+            : "";
         if (def.style === "serial") {
           const mx = (el.x + x2) / 2;
           const my = (el.y + y2) / 2;
@@ -780,14 +1046,24 @@ export function exportSceneToSvg(
           const d = `M ${el.x.toFixed(1)} ${el.y.toFixed(1)} L ${(mx - ux * 10).toFixed(1)} ${(my - uy * 10).toFixed(1)} L ${(mx + px * 7).toFixed(1)} ${(my + py * 7).toFixed(1)} L ${(mx - px * 7).toFixed(1)} ${(my - py * 7).toFixed(1)} L ${(mx + ux * 10).toFixed(1)} ${(my + uy * 10).toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`;
           inner = `<path d="${d}" fill="none" stroke="${escapeXml(cableColor)}" stroke-width="${el.strokeWidth || def.width}" stroke-linecap="round" stroke-linejoin="round" opacity="${el.opacity}" />`;
         } else if (def.style === "wireless") {
-          const mx = (el.x + x2) / 2;
-          const my = (el.y + y2) / 2;
           const dist = Math.hypot(x2 - el.x, y2 - el.y);
-          const angle = Math.atan2(y2 - el.y, x2 - el.x);
-          const bend = Math.min(28, dist * 0.16);
-          const cx = mx - Math.sin(angle) * bend;
-          const cy = my + Math.cos(angle) * bend;
-          inner = `<path d="M ${el.x.toFixed(1)} ${el.y.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}" fill="none" stroke="${escapeXml(cableColor)}" stroke-width="${el.strokeWidth || def.width}" stroke-linecap="round" stroke-dasharray="4 5" opacity="${el.opacity}" />`;
+          const { waveA, waveB } = sampleDualSineWaves(
+            el.x,
+            el.y,
+            x2,
+            y2,
+            Math.min(10, Math.max(6, dist * 0.055)),
+            Math.max(2, Math.min(6, Math.round(dist / 65))),
+            48,
+          );
+          const toPath = (pts: CanvasPoint[]) =>
+            pts
+              .map((p, idx) => `${idx === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+              .join(" ");
+          const sw = el.strokeWidth || def.width;
+          inner =
+            `<path d="${toPath(waveA)}" fill="none" stroke="${escapeXml(cableColor)}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" opacity="${el.opacity}" />` +
+            `<path d="${toPath(waveB)}" fill="none" stroke="${escapeXml(cableColor)}" stroke-width="${(sw * 0.85).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.72" opacity="${el.opacity}" />`;
         } else {
           inner = `<line x1="${el.x.toFixed(1)}" y1="${el.y.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${escapeXml(cableColor)}" stroke-width="${el.strokeWidth || def.width}" stroke-linecap="round"${dashAttr} opacity="${el.opacity}" />`;
         }
@@ -834,15 +1110,28 @@ export function exportSceneToSvg(
             inner += `<path d="M ${p1x.toFixed(1)} ${p1y.toFixed(1)} L ${x2} ${y2} L ${p2x.toFixed(1)} ${p2y.toFixed(1)}" fill="none" stroke="${escapeXml(el.stroke)}" stroke-width="${el.strokeWidth}" stroke-linecap="round" stroke-linejoin="round" opacity="${el.opacity}" />`;
           }
         }
-      } else if (el.type === "rect" || el.type === "round-rect" || el.type === "sticky") {
+      } else if (
+        el.type === "rect" ||
+        el.type === "round-rect" ||
+        el.type === "sticky"
+      ) {
         const b = getElementBounds(el);
         const rx =
           el.type === "round-rect"
             ? 18
             : el.type === "sticky"
               ? 6
-              : Math.max(0, Math.min(el.borderRadius ?? 2, Math.min(b.width, b.height) / 2));
-        const fill = el.type === "sticky" ? el.fill || "rgba(245, 158, 11, 0.22)" : el.fill;
+              : Math.max(
+                  0,
+                  Math.min(
+                    el.borderRadius ?? 2,
+                    Math.min(b.width, b.height) / 2,
+                  ),
+                );
+        const fill =
+          el.type === "sticky"
+            ? el.fill || "rgba(245, 158, 11, 0.22)"
+            : el.fill;
         inner = `<rect x="${b.x}" y="${b.y}" width="${b.width}" height="${b.height}" rx="${rx}" fill="${escapeXml(fill)}" stroke="${escapeXml(el.stroke)}" stroke-width="${el.strokeWidth}" opacity="${el.opacity}" />`;
         if (el.type === "sticky" && el.text) {
           inner += `<text x="${b.x + 12}" y="${b.y + 24}" font-size="14" font-family="sans-serif" fill="${escapeXml(el.stroke)}">${escapeXml(el.text)}</text>`;
@@ -856,14 +1145,29 @@ export function exportSceneToSvg(
         const b = getElementBounds(el);
         inner = `<ellipse cx="${b.x + b.width / 2}" cy="${b.y + b.height / 2}" rx="${b.width / 2}" ry="${b.height / 2}" fill="${escapeXml(el.fill)}" stroke="${escapeXml(el.stroke)}" stroke-width="${el.strokeWidth}" opacity="${el.opacity}" />`;
       } else if (el.type === "text" && el.text) {
-        inner = `<text x="${el.x}" y="${el.y + 18}" font-size="18" font-family="sans-serif" fill="${escapeXml(el.stroke)}" opacity="${el.opacity}">${escapeXml(el.text)}</text>`;
+        const fontSize = el.fontSize ?? DEFAULT_TEXT_FONT_SIZE;
+        const lineHeight = textLineHeight(fontSize);
+        const fontCss = getTextFontFamily(el.fontFamily);
+        const weight = el.fontBold ? "700" : "500";
+        const fStyle = el.fontItalic ? ` font-style="italic"` : "";
+        const tspans = el.text
+          .split("\n")
+          .map(
+            (line, idx) =>
+              `<tspan x="${(el.x + TEXT_PADDING_X).toFixed(1)}" y="${(el.y + TEXT_PADDING_Y + idx * lineHeight).toFixed(1)}">${escapeXml(line)}</tspan>`,
+          )
+          .join("");
+        inner = `<text font-size="${fontSize}" font-family="${escapeXml(fontCss)}" font-weight="${weight}"${fStyle} fill="${escapeXml(el.stroke)}" opacity="${el.opacity}" dominant-baseline="hanging">${tspans}</text>`;
       } else if (el.type === "image" && el.imageDataUrl) {
         const b = getElementBounds(el);
         inner = `<image href="${escapeXml(el.imageDataUrl)}" x="${b.x}" y="${b.y}" width="${b.width}" height="${b.height}" opacity="${el.opacity}" />`;
         if (el.showLabel && el.name) {
-          const isDarkBg = !backgroundColor || (backgroundColor !== "transparent" && isDarkHexColor(backgroundColor));
+          const isDarkBg =
+            !backgroundColor ||
+            (backgroundColor !== "transparent" &&
+              isDarkHexColor(backgroundColor));
           const labelFill = isDarkBg ? "#e2e8f0" : "#0f172a";
-          inner += `<text x="${(b.x + b.width / 2).toFixed(1)}" y="${(b.y + b.height + 14).toFixed(1)}" font-size="11" font-family="sans-serif" font-weight="600" text-anchor="middle" fill="${labelFill}">${escapeXml(el.name)}</text>`;
+          inner += `<text x="${(b.x + b.width / 2).toFixed(1)}" y="${(b.y + b.height + DEVICE_LABEL_OFFSET_Y + 4).toFixed(1)}" font-size="11" font-family="sans-serif" font-weight="600" text-anchor="middle" fill="${labelFill}">${escapeXml(el.name)}</text>`;
         }
       }
       if (!inner) return "";
@@ -871,7 +1175,9 @@ export function exportSceneToSvg(
         const c = getElementCenter(el);
         const transforms: string[] = [];
         if (el.rotation) {
-          transforms.push(`rotate(${el.rotation.toFixed(1)} ${c.x.toFixed(1)} ${c.y.toFixed(1)})`);
+          transforms.push(
+            `rotate(${el.rotation.toFixed(1)} ${c.x.toFixed(1)} ${c.y.toFixed(1)})`,
+          );
         }
         if (el.flipX || el.flipY) {
           transforms.push(
@@ -888,7 +1194,9 @@ export function exportSceneToSvg(
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${vw}" height="${vh}" viewBox="${vx} ${vy} ${vw} ${vh}">`,
     ...(backgroundColor && backgroundColor !== "transparent"
-      ? [`  <rect x="${vx}" y="${vy}" width="${vw}" height="${vh}" fill="${escapeXml(backgroundColor)}" />`]
+      ? [
+          `  <rect x="${vx}" y="${vy}" width="${vw}" height="${vh}" fill="${escapeXml(backgroundColor)}" />`,
+        ]
       : []),
     `  ${body}`,
     `</svg>`,

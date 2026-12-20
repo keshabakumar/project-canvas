@@ -1,13 +1,20 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  ArrowLeftRight,
+  BoxSelect,
+  Cable,
   Camera,
   Check,
   Circle,
+  CircleDashed,
   Eraser,
   GripHorizontal,
   GripVertical,
+  Hand,
   Highlighter,
+  Home,
+  ImagePlus,
   Minus,
   Monitor,
   MoreHorizontal,
@@ -17,6 +24,7 @@ import {
   Pipette,
   RotateCcw,
   RotateCw,
+  Shapes,
   Snowflake,
   Square,
   SquarePen,
@@ -25,12 +33,19 @@ import {
   Type,
   Wand2,
   X,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 import {
   ANNOTATION_COLORS,
   ANNOTATION_STROKE_WIDTHS,
   type AnnotationTool,
 } from "@project-canvas/drawing-core";
+import {
+  BRUSH_STYLES,
+  BUILT_IN_OBJECTS,
+  CABLE_DEFS,
+} from "@project-canvas/whiteboard";
 import type {
   DisplayInfo,
   OverlayState,
@@ -38,29 +53,43 @@ import type {
   ToolbarDockState,
   ToolbarPopover,
 } from "@project-canvas/shared-types";
+import { handleAnnotationKeyDown } from "./lib/annotation-shortcuts";
 import "./styles/index.css";
 
-const DRAW_TOOLS: Array<{
+interface ToolItem {
   id: AnnotationTool;
   label: string;
   icon: React.ComponentType<{ size?: number; strokeWidth?: number }>;
-}> = [
-    { id: "pen", label: "Pen", icon: PenTool },
-    { id: "highlighter", label: "Highlighter", icon: Highlighter },
-    { id: "line", label: "Line", icon: Minus },
-    { id: "arrow", label: "Arrow", icon: MoveUpRight },
-    { id: "text", label: "Text", icon: Type },
-    { id: "sticky", label: "Sticky Note", icon: StickyNote },
-  ];
+}
 
-const SHAPE_TOOLS: Array<{
-  id: AnnotationTool;
-  label: string;
-  icon: React.ComponentType<{ size?: number; strokeWidth?: number }>;
-}> = [
-    { id: "rect", label: "Rectangle", icon: Square },
-    { id: "ellipse", label: "Circle", icon: Circle },
-  ];
+const SELECT_TOOLS: ToolItem[] = [
+  { id: "select", label: "Move / Select", icon: MousePointer2 },
+  { id: "marquee", label: "Box Select", icon: BoxSelect },
+  { id: "circle-select", label: "Circle Select", icon: CircleDashed },
+  { id: "pan", label: "Hand Pan", icon: Hand },
+];
+
+const DRAW_TOOLS: ToolItem[] = [
+  { id: "pen", label: "Brush / Pen", icon: PenTool },
+  { id: "highlighter", label: "Marker / Highlighter", icon: Highlighter },
+  { id: "eyedropper", label: "Eyedropper", icon: Pipette },
+  { id: "line", label: "Line", icon: Minus },
+  { id: "arrow", label: "Arrow", icon: MoveUpRight },
+  { id: "text", label: "Text", icon: Type },
+  { id: "sticky", label: "Sticky Note", icon: StickyNote },
+];
+
+const SHAPE_TOOLS: ToolItem[] = [
+  { id: "rect", label: "Rectangle", icon: Square },
+  { id: "ellipse", label: "Circle", icon: Circle },
+];
+
+const OBJECT_CATEGORIES = [
+  { id: "all", label: "All" },
+  { id: "network", label: "Net" },
+  { id: "security", label: "Sec" },
+  { id: "devices", label: "Dev" },
+] as const;
 
 const NO_DRAG: React.CSSProperties = {
   WebkitAppRegion: "no-drag",
@@ -71,9 +100,12 @@ function QuickToolbarApp(): React.ReactElement {
   const [toolState, setToolState] = useState<OverlayToolState>({
     tool: "pen",
     color: ANNOTATION_COLORS[0],
+    fill: "transparent",
     strokeWidth: 3.5,
     autoShape: true,
     borderRadius: 0,
+    cableType: "straight",
+    brushStyle: "ballpoint",
   });
   const [dock, setDock] = useState<ToolbarDockState>({
     orientation: "horizontal",
@@ -82,27 +114,60 @@ function QuickToolbarApp(): React.ReactElement {
   const [displays, setDisplays] = useState<DisplayInfo[]>([]);
   const [activeDisplayId, setActiveDisplayId] = useState<number | null>(null);
   const [popover, setPopover] = useState<ToolbarPopover>("none");
+  const [colorTarget, setColorTarget] = useState<"stroke" | "fill">("stroke");
+  const [objectCategory, setObjectCategory] = useState<string>("all");
   const colorInputRef = useRef<HTMLInputElement | null>(null);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const toolStateRef = useRef(toolState);
+  toolStateRef.current = toolState;
+  const popoverStateRef = useRef(popover);
+  popoverStateRef.current = popover;
+  const overlayStateRef = useRef(overlayState);
+  overlayStateRef.current = overlayState;
 
   const setOpenPopover = useCallback((next: ToolbarPopover) => {
     setPopover(next);
     void window.desktopAPI?.overlay.setToolbarPopover(next);
   }, []);
 
+  // Measure the rendered popover and report its exact pixel size so Electron
+  // resizes the floating window without clipping on any dock edge.
+  useLayoutEffect(() => {
+    if (popover === "none" || !popoverRef.current) return;
+    const el = popoverRef.current;
+    const report = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        void window.desktopAPI?.overlay.setToolbarPopover(popover, {
+          width: Math.ceil(rect.width) + 12,
+          height: Math.ceil(rect.height) + 12,
+        });
+      }
+    };
+    const raf = window.requestAnimationFrame(report);
+    const ro = new ResizeObserver(report);
+    ro.observe(el);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
+  }, [popover, objectCategory, dock.orientation, displays.length]);
+
   const refreshDisplays = useCallback(() => {
     if (!window.desktopAPI) return;
     void window.desktopAPI.system
       .getDisplays()
       .then((list) => setDisplays(list))
-      .catch(() => { });
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
     if (!window.desktopAPI) return;
-    void window.desktopAPI.overlay.getState().then(setOverlayState).catch(() => { });
-    void window.desktopAPI.overlay.getToolState().then(setToolState).catch(() => { });
-    void window.desktopAPI.overlay.getToolbarDock().then(setDock).catch(() => { });
-    void window.desktopAPI.overlay.getActiveDisplayId().then(setActiveDisplayId).catch(() => { });
+    void window.desktopAPI.overlay.getState().then(setOverlayState).catch(() => {});
+    void window.desktopAPI.overlay.getToolState().then(setToolState).catch(() => {});
+    void window.desktopAPI.overlay.getToolbarDock().then(setDock).catch(() => {});
+    void window.desktopAPI.overlay.getActiveDisplayId().then(setActiveDisplayId).catch(() => {});
     refreshDisplays();
 
     const unsubState = window.desktopAPI.overlay.onStateChanged((next) => {
@@ -119,14 +184,31 @@ function QuickToolbarApp(): React.ReactElement {
       setPopover("none");
     });
     const unsubDisplay = window.desktopAPI.overlay.onActiveDisplayChanged(setActiveDisplayId);
+    const unsubTogglePopover = window.desktopAPI.overlay.onToggleToolbarPopoverRequested(
+      (requested) => {
+        if (requested === "none") {
+          setOpenPopover("none");
+          return;
+        }
+        const next = popoverStateRef.current === requested ? "none" : requested;
+        if (next === "displays") refreshDisplays();
+        setOpenPopover(next);
+      },
+    );
+    const unsubUpload = window.desktopAPI.overlay.onUploadImageRequested(() => {
+      setOpenPopover("none");
+      imageInputRef.current?.click();
+    });
 
     return () => {
       unsubState();
       unsubTool();
       unsubDock();
       unsubDisplay();
+      unsubTogglePopover();
+      unsubUpload();
     };
-  }, [refreshDisplays]);
+  }, [refreshDisplays, setOpenPopover]);
 
   const isVertical = dock.orientation === "vertical";
   const isClickThrough = overlayState === "click-through";
@@ -137,14 +219,48 @@ function QuickToolbarApp(): React.ReactElement {
     void window.desktopAPI?.overlay.setToolState(next);
   };
 
-  const togglePopover = (target: Exclude<ToolbarPopover, "none">) => {
-    if (popover === target) {
-      setOpenPopover("none");
-    } else {
-      if (target === "displays") refreshDisplays();
-      setOpenPopover(target);
-    }
-  };
+  const togglePopover = useCallback((target: Exclude<ToolbarPopover, "none">) => {
+    const next = popover === target ? "none" : target;
+    if (next === "displays") refreshDisplays();
+    setOpenPopover(next);
+  }, [popover, refreshDisplays, setOpenPopover]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      handleAnnotationKeyDown(e, {
+        getToolState: () => toolStateRef.current,
+        updateTool: (patch) => {
+          const next = { ...toolStateRef.current, ...patch };
+          setToolState(next);
+          void window.desktopAPI?.overlay.setToolState(next);
+          if (patch.tool && overlayStateRef.current === "click-through") {
+            void window.desktopAPI?.overlay.setClickThrough(false);
+          }
+        },
+        sendAction: (action) => {
+          void window.desktopAPI?.overlay.sendAction(action);
+        },
+        togglePopover: (target) => {
+          const next = popoverStateRef.current === target ? "none" : target;
+          if (next === "displays") refreshDisplays();
+          setOpenPopover(next);
+        },
+        triggerUploadImage: () => {
+          setOpenPopover("none");
+          imageInputRef.current?.click();
+        },
+        onEscape: () => {
+          if (popoverStateRef.current !== "none") {
+            setOpenPopover("none");
+          } else {
+            void window.desktopAPI?.overlay.setClickThrough(true);
+          }
+        },
+      });
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [refreshDisplays, setOpenPopover]);
 
   const selectDisplay = (displayId: number) => {
     setActiveDisplayId(displayId);
@@ -160,21 +276,80 @@ function QuickToolbarApp(): React.ReactElement {
     setOpenPopover("none");
   };
 
+  const placeObject = (name: string, dataUrl: string, size = 72) => {
+    if (isClickThrough) {
+      void window.desktopAPI?.overlay.setClickThrough(false);
+    }
+    void window.desktopAPI?.overlay.placeObject({
+      name,
+      dataUrl,
+      width: size,
+      height: size,
+    });
+    updateTool({ tool: "select" });
+    setOpenPopover("none");
+  };
+
+  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== "string") return;
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 240;
+        const scale = Math.min(1, maxDim / Math.max(1, img.naturalWidth, img.naturalHeight));
+        const width = Math.max(32, Math.round(img.naturalWidth * scale));
+        const height = Math.max(32, Math.round(img.naturalHeight * scale));
+        if (isClickThrough) {
+          void window.desktopAPI?.overlay.setClickThrough(false);
+        }
+        void window.desktopAPI?.overlay.placeObject({
+          name: file.name.replace(/\.[^.]+$/, "") || "Image",
+          dataUrl: reader.result as string,
+          width,
+          height,
+        });
+        updateTool({ tool: "select" });
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const swapColors = () => {
+    const prevStroke = toolState.color;
+    const prevFill = toolState.fill ?? "transparent";
+    updateTool({ color: prevFill, fill: prevStroke });
+  };
+
+  const activeColor = colorTarget === "stroke" ? toolState.color : (toolState.fill ?? "transparent");
+
   const activeDisplayIndex = Math.max(
     0,
     displays.findIndex((d) => d.id === activeDisplayId),
   );
 
+  const isSelectActive =
+    !isClickThrough && SELECT_TOOLS.some((t) => t.id === toolState.tool);
   const isDrawActive =
     !isClickThrough && DRAW_TOOLS.some((t) => t.id === toolState.tool);
   const isShapeActive =
     !isClickThrough && SHAPE_TOOLS.some((t) => t.id === toolState.tool);
-  const activeDrawIcon =
+  const isCableActive = !isClickThrough && toolState.tool === "cable";
+
+  const SelectIcon =
+    SELECT_TOOLS.find((t) => t.id === toolState.tool)?.icon ?? BoxSelect;
+  const DrawIcon =
     DRAW_TOOLS.find((t) => t.id === toolState.tool)?.icon ?? PenTool;
-  const activeShapeIcon =
+  const ShapeIcon =
     SHAPE_TOOLS.find((t) => t.id === toolState.tool)?.icon ?? Square;
-  const DrawIcon = activeDrawIcon;
-  const ShapeIcon = activeShapeIcon;
+
+  const filteredObjects = BUILT_IN_OBJECTS.filter((item) =>
+    objectCategory === "all" ? true : item.category === objectCategory,
+  );
 
   const containerClass = isVertical
     ? dock.edge === "left"
@@ -200,10 +375,37 @@ function QuickToolbarApp(): React.ReactElement {
       className={`flex h-screen w-screen gap-1.5 bg-transparent p-0.5 ${containerClass}`}
       style={{ cursor: "default" }}
     >
-      {/* Categorized ultra-compact floating Annotation Pill */}
+      {/* Hidden file input for direct image upload onto annotation overlay */}
+      <input
+        ref={imageInputRef}
+        type="file"
+        accept="image/*,.svg,.png,.jpg,.jpeg,.webp,.gif,.bmp,.avif,.ico"
+        className="hidden"
+        onChange={handleImageUpload}
+      />
+
+      {/* Hidden custom color picker */}
+      <input
+        ref={colorInputRef}
+        type="color"
+        aria-label="Custom color"
+        className="sr-only"
+        value={/^#[0-9a-f]{6}$/i.test(activeColor) ? activeColor : "#ef4444"}
+        onInput={(e) => {
+          const val = (e.target as HTMLInputElement).value;
+          updateTool(colorTarget === "stroke" ? { color: val } : { fill: val });
+        }}
+        onChange={(e) => {
+          const val = e.target.value;
+          updateTool(colorTarget === "stroke" ? { color: val } : { fill: val });
+        }}
+      />
+
+      {/* Categorized compact floating Annotation Pill with full Whiteboard toolbox parity */}
       <div
-        className={`flex shrink-0 items-center gap-0.5 rounded-xl border p-1 ${isVertical ? "flex-col" : "flex-row"
-          }`}
+        className={`flex shrink-0 items-center gap-0.5 rounded-xl border p-1 ${
+          isVertical ? "flex-col" : "flex-row"
+        }`}
         style={{
           backgroundColor: "rgba(20, 22, 26, 0.96)",
           borderColor: "rgba(255, 255, 255, 0.16)",
@@ -213,8 +415,9 @@ function QuickToolbarApp(): React.ReactElement {
         {/* Drag handle across single or multiple displays */}
         <div
           title="Drag bar (left/right = vertical, top/bottom = horizontal)"
-          className={`flex cursor-grab items-center justify-center ${isVertical ? "h-4 w-[26px]" : "h-[26px] w-4"
-            }`}
+          className={`flex cursor-grab items-center justify-center ${
+            isVertical ? "h-4 w-[26px]" : "h-[26px] w-4"
+          }`}
           style={{
             color: "#7c8594",
             WebkitAppRegion: "drag",
@@ -227,11 +430,11 @@ function QuickToolbarApp(): React.ReactElement {
           )}
         </div>
 
-        {/* Cursor / Click-through */}
+        {/* Cursor / Click-through to desktop */}
         <button
           type="button"
-          title="Cursor / click through to Windows"
-          aria-label="Cursor mode"
+          title="Click-through to desktop (Esc)"
+          aria-label="Desktop cursor mode"
           onClick={() => {
             if (popover !== "none") setOpenPopover("none");
             void window.desktopAPI?.overlay.setClickThrough(!isClickThrough);
@@ -249,10 +452,30 @@ function QuickToolbarApp(): React.ReactElement {
 
         <span className={dividerClass} style={{ backgroundColor: "rgba(255,255,255,0.12)" }} />
 
-        {/* Category 1: Pen & Draw bundle (Pen, Highlighter, Line, Arrow, Text, Sticky, Auto) */}
+        {/* Select & Navigation bundle (Move, Box Select, Circle Select, Pan) */}
         <button
           type="button"
-          title="Pen & Draw tools (Pen, Highlighter, Line, Arrow, Text, Note, Auto-Correct)"
+          title="Select & Pan (Move, Box, Circle, Hand)"
+          aria-label="Select and pan tools"
+          aria-expanded={popover === "select"}
+          onClick={() => togglePopover("select")}
+          className={btnClass}
+          style={{
+            ...NO_DRAG,
+            cursor: "pointer",
+            backgroundColor:
+              isSelectActive || popover === "select" ? "rgba(59, 130, 246, 0.28)" : "transparent",
+            color: isSelectActive || popover === "select" ? "#60a5fa" : "#d1d5db",
+          }}
+        >
+          <SelectIcon size={14} strokeWidth={1.6} />
+          <span className="absolute right-0.5 bottom-0.5 h-1 w-1 rounded-full bg-current opacity-65" />
+        </button>
+
+        {/* Draw bundle (Pen, Highlighter, Eyedropper, Line, Arrow, Text, Sticky, Brush Styles, Auto-Shape) */}
+        <button
+          type="button"
+          title="Pen & Draw tools (Pen, Highlighter, Eyedropper, Line, Arrow, Text, Note, Brushes, Auto-Shape)"
           aria-label="Draw tools"
           aria-expanded={popover === "draw"}
           onClick={() => togglePopover("draw")}
@@ -269,7 +492,7 @@ function QuickToolbarApp(): React.ReactElement {
           <span className="absolute right-0.5 bottom-0.5 h-1 w-1 rounded-full bg-current opacity-65" />
         </button>
 
-        {/* Category 2: Shapes bundle (ONLY Rectangle & Circle + Corner Radius) */}
+        {/* Shapes bundle (Rectangle & Circle + Corner radius) */}
         <button
           type="button"
           title="Shapes (Rectangle & Circle + Corner radius)"
@@ -289,7 +512,27 @@ function QuickToolbarApp(): React.ReactElement {
           <span className="absolute right-0.5 bottom-0.5 h-1 w-1 rounded-full bg-current opacity-65" />
         </button>
 
-        {/* Category 3: Eraser (direct 1-click) */}
+        {/* Cable & Wireless bundle */}
+        <button
+          type="button"
+          title="Network Cables & Dual-Wave Wireless"
+          aria-label="Network cables"
+          aria-expanded={popover === "cable"}
+          onClick={() => togglePopover("cable")}
+          className={btnClass}
+          style={{
+            ...NO_DRAG,
+            cursor: "pointer",
+            backgroundColor:
+              isCableActive || popover === "cable" ? "rgba(59, 130, 246, 0.28)" : "transparent",
+            color: isCableActive || popover === "cable" ? "#60a5fa" : "#d1d5db",
+          }}
+        >
+          <Cable size={14} strokeWidth={1.6} />
+          <span className="absolute right-0.5 bottom-0.5 h-1 w-1 rounded-full bg-current opacity-65" />
+        </button>
+
+        {/* Eraser */}
         <button
           type="button"
           title="Eraser"
@@ -309,14 +552,74 @@ function QuickToolbarApp(): React.ReactElement {
           <Eraser size={14} strokeWidth={1.6} />
         </button>
 
-        {/* Category 4: Color & Brush Size */}
+        <span className={dividerClass} style={{ backgroundColor: "rgba(255,255,255,0.12)" }} />
+
+        {/* Zoom In */}
         <button
           type="button"
-          title="Color, transparent & brush size"
-          aria-label="Color and brush size"
+          title="Zoom in"
+          aria-label="Zoom in"
+          onClick={() => void window.desktopAPI?.overlay.sendAction("zoom-in")}
+          className={btnClass}
+          style={{ ...NO_DRAG, cursor: "pointer", color: "#d1d5db" }}
+        >
+          <ZoomIn size={14} strokeWidth={1.6} />
+        </button>
+
+        {/* Zoom Out */}
+        <button
+          type="button"
+          title="Zoom out"
+          aria-label="Zoom out"
+          onClick={() => void window.desktopAPI?.overlay.sendAction("zoom-out")}
+          className={btnClass}
+          style={{ ...NO_DRAG, cursor: "pointer", color: "#d1d5db" }}
+        >
+          <ZoomOut size={14} strokeWidth={1.6} />
+        </button>
+
+        {/* Objects Library */}
+        <button
+          type="button"
+          title="Starter Objects & Network Devices (Shift+O)"
+          aria-label="Objects library"
+          aria-expanded={popover === "objects"}
+          onClick={() => togglePopover("objects")}
+          className={btnClass}
+          style={{
+            ...NO_DRAG,
+            cursor: "pointer",
+            backgroundColor: popover === "objects" ? "rgba(59, 130, 246, 0.28)" : "transparent",
+            color: popover === "objects" ? "#60a5fa" : "#d1d5db",
+          }}
+        >
+          <Shapes size={14} strokeWidth={1.6} />
+          <span className="absolute right-0.5 bottom-0.5 h-1 w-1 rounded-full bg-current opacity-65" />
+        </button>
+
+        {/* Upload Image */}
+        <button
+          type="button"
+          title="Upload image onto annotation"
+          aria-label="Upload image"
+          onClick={() => {
+            if (popover !== "none") setOpenPopover("none");
+            imageInputRef.current?.click();
+          }}
+          className={btnClass}
+          style={{ ...NO_DRAG, cursor: "pointer", color: "#d1d5db" }}
+        >
+          <ImagePlus size={14} strokeWidth={1.6} />
+        </button>
+
+        {/* Dual FG / BG Color Wells */}
+        <button
+          type="button"
+          title="Stroke & Fill colors, Swap, Transparent & Brush width"
+          aria-label="Stroke and fill colors"
           aria-expanded={popover === "color"}
           onClick={() => togglePopover("color")}
-          className={btnClass}
+          className="relative flex h-[26px] w-[28px] shrink-0 items-center justify-center rounded-md transition-colors"
           style={{
             ...NO_DRAG,
             cursor: "pointer",
@@ -324,39 +627,37 @@ function QuickToolbarApp(): React.ReactElement {
             border: "1px solid rgba(255,255,255,0.14)",
           }}
         >
+          {/* BG / Fill swatch */}
           <span
-            className="h-3.5 w-3.5 rounded-full border border-white/50"
+            className="absolute right-1 bottom-1 h-3 w-3 rounded-[3px] border border-white/50"
             style={{
-              backgroundColor: toolState.color === "transparent" ? "transparent" : toolState.color,
+              backgroundColor:
+                (toolState.fill ?? "transparent") === "transparent"
+                  ? "#1f2937"
+                  : toolState.fill,
+              backgroundImage:
+                (toolState.fill ?? "transparent") === "transparent"
+                  ? "linear-gradient(135deg, transparent 44%, #f87171 44%, #f87171 56%, transparent 56%)"
+                  : undefined,
+            }}
+          />
+          {/* FG / Stroke swatch */}
+          <span
+            className="absolute top-1 left-1 h-3 w-3 rounded-[3px] border border-white/80 shadow"
+            style={{
+              backgroundColor:
+                toolState.color === "transparent" ? "#1f2937" : toolState.color,
               backgroundImage:
                 toolState.color === "transparent"
-                  ? "linear-gradient(45deg, rgba(248,113,113,0.9) 0, rgba(248,113,113,0.9) 100%)"
+                  ? "linear-gradient(135deg, transparent 44%, #f87171 44%, #f87171 56%, transparent 56%)"
                   : undefined,
-              backgroundSize: toolState.color === "transparent" ? "100% 2px" : undefined,
-              backgroundRepeat: "no-repeat",
-              backgroundPosition: "center",
             }}
           />
         </button>
 
-        <input
-          ref={colorInputRef}
-          type="color"
-          aria-label="Custom ink color"
-          className="sr-only"
-          value={/^#[0-9a-f]{6}$/i.test(toolState.color) ? toolState.color : "#ef4444"}
-          onInput={(e) => {
-            updateTool({ color: (e.target as HTMLInputElement).value });
-          }}
-          onChange={(e) => {
-            updateTool({ color: e.target.value });
-            setOpenPopover("none");
-          }}
-        />
-
         <span className={dividerClass} style={{ backgroundColor: "rgba(255,255,255,0.12)" }} />
 
-        {/* 1-click Undo */}
+        {/* Undo */}
         <button
           type="button"
           title="Undo"
@@ -371,7 +672,7 @@ function QuickToolbarApp(): React.ReactElement {
           <RotateCcw size={13} strokeWidth={1.6} />
         </button>
 
-        {/* 1-click Redo */}
+        {/* Redo */}
         <button
           type="button"
           title="Redo"
@@ -386,10 +687,10 @@ function QuickToolbarApp(): React.ReactElement {
           <RotateCw size={13} strokeWidth={1.6} />
         </button>
 
-        {/* Category 5: More actions (Redo, Clear, Freeze, Screenshot) */}
+        {/* More actions */}
         <button
           type="button"
-          title="More actions (Redo, Clear, Freeze, Screenshot)"
+          title="More actions (Delete selected, Reset zoom, Freeze, Screenshot, Clear)"
           aria-label="More actions"
           aria-expanded={popover === "actions"}
           onClick={() => togglePopover("actions")}
@@ -404,7 +705,7 @@ function QuickToolbarApp(): React.ReactElement {
           <MoreHorizontal size={14} strokeWidth={1.6} />
         </button>
 
-        {/* Multi-display selector (when 2+ monitors connected) */}
+        {/* Multi-display selector */}
         {displays.length > 1 ? (
           <button
             type="button"
@@ -432,6 +733,26 @@ function QuickToolbarApp(): React.ReactElement {
 
         <span className={dividerClass} style={{ backgroundColor: "rgba(255,255,255,0.12)" }} />
 
+        {/* Direct Open Dashboard button */}
+        <button
+          type="button"
+          title="Open Dashboard (Home)"
+          aria-label="Open Dashboard"
+          onClick={() => {
+            if (popover !== "none") setOpenPopover("none");
+            void window.desktopAPI?.overlay.openDashboard();
+          }}
+          className={btnClass}
+          style={{
+            ...NO_DRAG,
+            cursor: "pointer",
+            backgroundColor: "rgba(16, 185, 129, 0.16)",
+            color: "#34d399",
+          }}
+        >
+          <Home size={14} strokeWidth={1.6} />
+        </button>
+
         {/* Direct Open Whiteboard button */}
         <button
           type="button"
@@ -452,11 +773,11 @@ function QuickToolbarApp(): React.ReactElement {
           <SquarePen size={14} strokeWidth={1.6} />
         </button>
 
-        {/* Exit overlay */}
+        {/* Close annotation overlay (quits app completely if main window is closed) */}
         <button
           type="button"
-          title="Close annotation overlay (Esc)"
-          aria-label="Exit annotation overlay"
+          title="Close annotation tab (quits app if main window is closed)"
+          aria-label="Close annotation"
           onClick={() => {
             if (popover !== "none") setOpenPopover("none");
             void window.desktopAPI?.overlay.deactivate();
@@ -473,15 +794,50 @@ function QuickToolbarApp(): React.ReactElement {
         </button>
       </div>
 
-      {/* Popover: Pen & Draw category */}
-      {popover === "draw" ? (
+      {/* Popover: Select & Pan tools */}
+      {popover === "select" ? (
         <div
+          ref={popoverRef}
           role="dialog"
-          aria-label="Draw tools menu"
-          className="flex w-[160px] shrink-0 flex-col gap-1.5 rounded-xl border p-2"
+          aria-label="Select and pan menu"
+          className="grid w-[160px] shrink-0 grid-cols-2 gap-1 rounded-xl border p-2"
           style={popoverSurface}
         >
-          <div className="grid grid-cols-3 gap-1">
+          {SELECT_TOOLS.map((item) => {
+            const Icon = item.icon;
+            const active = !isClickThrough && toolState.tool === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                title={item.label}
+                onClick={() => pickTool(item.id)}
+                className="flex h-8 items-center gap-1.5 rounded-md border px-2 text-[10px]"
+                style={{
+                  cursor: "pointer",
+                  borderColor: active ? "#3b82f6" : "rgba(255,255,255,0.1)",
+                  backgroundColor: active ? "rgba(59,130,246,0.25)" : "transparent",
+                  color: active ? "#60a5fa" : "#e5e7eb",
+                }}
+              >
+                <Icon size={12} strokeWidth={1.6} />
+                <span className="truncate">{item.label.split(" ")[0]}</span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {/* Popover: Pen & Draw category + Brush styles + Auto-Shape */}
+      {popover === "draw" ? (
+        <div
+          ref={popoverRef}
+          role="dialog"
+          aria-label="Draw tools menu"
+          className="flex w-[214px] shrink-0 flex-col gap-2 rounded-xl border p-2"
+          style={popoverSurface}
+        >
+          <div className="grid grid-cols-4 gap-1">
             {DRAW_TOOLS.map((item) => {
               const Icon = item.icon;
               const active = !isClickThrough && toolState.tool === item.id;
@@ -491,7 +847,7 @@ function QuickToolbarApp(): React.ReactElement {
                   type="button"
                   title={item.label}
                   onClick={() => pickTool(item.id)}
-                  className="flex h-7 flex-col items-center justify-center rounded-md border text-[9px]"
+                  className="flex h-8 flex-col items-center justify-center rounded-md border text-[8px]"
                   style={{
                     cursor: "pointer",
                     borderColor: active ? "#3b82f6" : "rgba(255,255,255,0.1)",
@@ -503,6 +859,32 @@ function QuickToolbarApp(): React.ReactElement {
                 </button>
               );
             })}
+          </div>
+          <div className="border-t pt-1.5" style={{ borderColor: "rgba(255,255,255,0.1)" }}>
+            <div className="mb-1 text-[9px] font-medium uppercase tracking-wide" style={{ color: "#9ca3af" }}>
+              Brush style
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              {BRUSH_STYLES.map((b) => {
+                const active = (toolState.brushStyle ?? "ballpoint") === b.id;
+                return (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => updateTool({ tool: "pen", brushStyle: b.id })}
+                    className="h-6 rounded border text-[9px] font-medium"
+                    style={{
+                      cursor: "pointer",
+                      borderColor: active ? "#3b82f6" : "rgba(255,255,255,0.12)",
+                      backgroundColor: active ? "rgba(59,130,246,0.22)" : "transparent",
+                      color: active ? "#60a5fa" : "#e5e7eb",
+                    }}
+                  >
+                    {b.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
           <button
             type="button"
@@ -525,9 +907,10 @@ function QuickToolbarApp(): React.ReactElement {
       {/* Popover: Shapes category (ONLY Rectangle & Circle + Corner Radius) */}
       {popover === "shapes" ? (
         <div
+          ref={popoverRef}
           role="dialog"
           aria-label="Shapes menu"
-          className="flex w-[156px] shrink-0 flex-col gap-2 rounded-xl border p-2"
+          className="flex w-[166px] shrink-0 flex-col gap-2 rounded-xl border p-2"
           style={popoverSurface}
         >
           <div className="flex gap-1">
@@ -585,18 +968,169 @@ function QuickToolbarApp(): React.ReactElement {
         </div>
       ) : null}
 
-      {/* Popover: Color & Stroke Width */}
-      {popover === "color" ? (
+      {/* Popover: Network Cables & Dual-Wave Wireless */}
+      {popover === "cable" ? (
         <div
+          ref={popoverRef}
           role="dialog"
-          aria-label="Color menu"
-          className={`flex shrink-0 flex-col gap-2 rounded-xl border p-2 ${isVertical ? "w-[136px]" : ""
-            }`}
+          aria-label="Network cables menu"
+          className="flex w-[200px] shrink-0 flex-col gap-1 rounded-xl border p-2"
           style={popoverSurface}
         >
-          <div className={isVertical ? "grid grid-cols-4 gap-1.5" : "flex items-center gap-1.5"}>
+          <div className="mb-0.5 text-[10px] font-medium" style={{ color: "#9ca3af" }}>
+            Cables & Wireless
+          </div>
+          <div className="grid grid-cols-1 gap-0.5">
+            {CABLE_DEFS.map((c) => {
+              const active = !isClickThrough && toolState.tool === "cable" && (toolState.cableType ?? "straight") === c.id;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => {
+                    updateTool({ tool: "cable", cableType: c.id });
+                    if (isClickThrough) {
+                      void window.desktopAPI?.overlay.setClickThrough(false);
+                    }
+                    setOpenPopover("none");
+                  }}
+                  className="flex h-6 w-full items-center justify-between gap-2 rounded-md px-2 text-left text-[10px]"
+                  style={{
+                    cursor: "pointer",
+                    backgroundColor: active ? "rgba(59,130,246,0.26)" : "transparent",
+                    color: active ? "#60a5fa" : "#e5e7eb",
+                  }}
+                >
+                  <span className="truncate">{c.label}</span>
+                  <span
+                    className="h-2 w-4 shrink-0 rounded-full"
+                    style={{ backgroundColor: c.colorDark }}
+                  />
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+
+      {/* Popover: Objects Library (click to place on overlay) */}
+      {popover === "objects" ? (
+        <div
+          ref={popoverRef}
+          role="dialog"
+          aria-label="Objects library menu"
+          className="flex w-[264px] shrink-0 flex-col gap-1.5 rounded-xl border p-2"
+          style={popoverSurface}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-1 items-center gap-1">
+              {OBJECT_CATEGORIES.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setObjectCategory(cat.id)}
+                  className="h-5 flex-1 rounded px-1.5 text-[9px] font-medium"
+                  style={{
+                    cursor: "pointer",
+                    backgroundColor:
+                      objectCategory === cat.id ? "rgba(59,130,246,0.28)" : "rgba(255,255,255,0.06)",
+                    color: objectCategory === cat.id ? "#60a5fa" : "#d1d5db",
+                  }}
+                >
+                  {cat.label}
+                </button>
+              ))}
+            </div>
+            <span
+              className="shrink-0 rounded border px-1 py-px text-[8px] font-medium leading-none"
+              style={{
+                borderColor: "rgba(255,255,255,0.16)",
+                color: "#9ca3af",
+              }}
+            >
+              Shift+O
+            </span>
+          </div>
+          <div className="grid max-h-[210px] grid-cols-4 gap-1 overflow-y-auto pr-0.5">
+            {filteredObjects.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                title={item.name}
+                onClick={() => placeObject(item.name, item.dataUrl, 64)}
+                className="flex flex-col items-center gap-0.5 rounded-md border p-1 text-[8px] transition-colors hover:bg-white/10"
+                style={{
+                  cursor: "pointer",
+                  borderColor: "rgba(255,255,255,0.1)",
+                  color: "#e5e7eb",
+                }}
+              >
+                <img
+                  src={item.dataUrl}
+                  alt={item.name}
+                  className="h-7 w-7 object-contain"
+                />
+                <span className="w-full truncate text-center">{item.name}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      {/* Popover: FG Stroke / BG Fill Color, Swap, Transparent, Custom & Stroke Width */}
+      {popover === "color" ? (
+        <div
+          ref={popoverRef}
+          role="dialog"
+          aria-label="Color menu"
+          className="flex w-[198px] shrink-0 flex-col gap-2 rounded-xl border p-2"
+          style={popoverSurface}
+        >
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setColorTarget("stroke")}
+              className="h-6 flex-1 rounded border text-[10px] font-medium"
+              style={{
+                cursor: "pointer",
+                borderColor: colorTarget === "stroke" ? "#3b82f6" : "rgba(255,255,255,0.12)",
+                backgroundColor: colorTarget === "stroke" ? "rgba(59,130,246,0.22)" : "transparent",
+                color: colorTarget === "stroke" ? "#60a5fa" : "#d1d5db",
+              }}
+            >
+              Stroke
+            </button>
+            <button
+              type="button"
+              onClick={swapColors}
+              title="Swap Stroke & Fill colors"
+              aria-label="Swap colors"
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded border"
+              style={{
+                cursor: "pointer",
+                borderColor: "rgba(255,255,255,0.12)",
+                color: "#d1d5db",
+              }}
+            >
+              <ArrowLeftRight size={11} strokeWidth={1.6} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setColorTarget("fill")}
+              className="h-6 flex-1 rounded border text-[10px] font-medium"
+              style={{
+                cursor: "pointer",
+                borderColor: colorTarget === "fill" ? "#3b82f6" : "rgba(255,255,255,0.12)",
+                backgroundColor: colorTarget === "fill" ? "rgba(59,130,246,0.22)" : "transparent",
+                color: colorTarget === "fill" ? "#60a5fa" : "#d1d5db",
+              }}
+            >
+              Fill
+            </button>
+          </div>
+          <div className="grid grid-cols-4 gap-1.5">
             {(["transparent", ...ANNOTATION_COLORS] as const).map((swatch) => {
-              const selected = toolState.color.toLowerCase() === swatch.toLowerCase();
+              const selected = activeColor.toLowerCase() === swatch.toLowerCase();
               const isTrans = swatch === "transparent";
               return (
                 <button
@@ -605,10 +1139,12 @@ function QuickToolbarApp(): React.ReactElement {
                   title={isTrans ? "Transparent" : swatch}
                   aria-label={isTrans ? "Color transparent" : `Color ${swatch}`}
                   onClick={() => {
-                    updateTool({ color: swatch });
+                    updateTool(
+                      colorTarget === "stroke" ? { color: swatch } : { fill: swatch },
+                    );
                     setOpenPopover("none");
                   }}
-                  className="flex h-6 w-6 items-center justify-center rounded-full border transition-transform hover:scale-110"
+                  className="flex h-6 w-6 items-center justify-center justify-self-center rounded-full border transition-transform hover:scale-110"
                   style={{
                     cursor: "pointer",
                     borderColor: selected ? "#ffffff" : "rgba(255,255,255,0.22)",
@@ -630,9 +1166,9 @@ function QuickToolbarApp(): React.ReactElement {
             <button
               type="button"
               title="Custom color picker"
-              aria-label="Custom color"
+              aria-label="Custom color picker"
               onClick={() => colorInputRef.current?.click()}
-              className="flex h-6 w-6 items-center justify-center rounded-full border"
+              className="flex h-6 w-6 items-center justify-center justify-self-center rounded-full border"
               style={{
                 cursor: "pointer",
                 borderColor: "rgba(255,255,255,0.24)",
@@ -682,22 +1218,35 @@ function QuickToolbarApp(): React.ReactElement {
       {/* Popover: More actions bundle */}
       {popover === "actions" ? (
         <div
+          ref={popoverRef}
           role="dialog"
           aria-label="More actions menu"
-          className="flex w-[150px] shrink-0 flex-col gap-0.5 rounded-xl border p-1.5 text-[11px]"
+          className="flex w-[166px] shrink-0 flex-col gap-0.5 rounded-xl border p-1.5 text-[11px]"
           style={popoverSurface}
         >
           <button
             type="button"
             onClick={() => {
-              void window.desktopAPI?.overlay.sendAction("redo");
+              void window.desktopAPI?.overlay.sendAction("delete-selected");
               setOpenPopover("none");
             }}
             className="flex h-7 items-center gap-2 rounded-md px-2 text-left"
             style={{ cursor: "pointer", color: "#e5e7eb" }}
           >
-            <RotateCw size={12} strokeWidth={1.6} />
-            <span>Redo</span>
+            <Trash2 size={12} strokeWidth={1.6} />
+            <span>Delete selected</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void window.desktopAPI?.overlay.sendAction("zoom-reset");
+              setOpenPopover("none");
+            }}
+            className="flex h-7 items-center gap-2 rounded-md px-2 text-left"
+            style={{ cursor: "pointer", color: "#e5e7eb" }}
+          >
+            <ZoomIn size={12} strokeWidth={1.6} />
+            <span>Reset zoom (100%)</span>
           </button>
           <button
             type="button"
@@ -744,6 +1293,7 @@ function QuickToolbarApp(): React.ReactElement {
       {/* Popover: Multi-display switcher */}
       {popover === "displays" ? (
         <div
+          ref={popoverRef}
           className="flex w-[176px] shrink-0 flex-col gap-1 rounded-xl border p-1.5"
           style={popoverSurface}
         >

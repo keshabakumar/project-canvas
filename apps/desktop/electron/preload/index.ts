@@ -3,9 +3,11 @@ import {
   IPC_CHANNELS,
   type DesktopAPI,
   type OverlayAction,
+  type OverlayPlaceObjectPayload,
   type OverlayState,
   type OverlayToolState,
   type ToolbarDockState,
+  type ToolbarPopover,
 } from "@project-canvas/shared-types";
 
 const desktopAPI: DesktopAPI = {
@@ -19,6 +21,34 @@ const desktopAPI: DesktopAPI = {
     getToolbarDock: () => ipcRenderer.invoke(IPC_CHANNELS.overlayGetToolbarDock),
     setToolbarPopover: (popover, size) =>
       ipcRenderer.invoke(IPC_CHANNELS.overlaySetToolbarPopover, popover, size),
+    toggleToolbarPopover: (popover) =>
+      ipcRenderer.invoke(IPC_CHANNELS.overlayToggleToolbarPopover, popover),
+    onToggleToolbarPopoverRequested: (callback) => {
+      const handler = (
+        _event: Electron.IpcRendererEvent,
+        popover: ToolbarPopover,
+      ) => {
+        callback(popover);
+      };
+      ipcRenderer.on(IPC_CHANNELS.overlayToggleToolbarPopoverRequested, handler);
+      return () => {
+        ipcRenderer.removeListener(
+          IPC_CHANNELS.overlayToggleToolbarPopoverRequested,
+          handler,
+        );
+      };
+    },
+    triggerUploadImage: () =>
+      ipcRenderer.invoke(IPC_CHANNELS.overlayTriggerUploadImage),
+    onUploadImageRequested: (callback) => {
+      const handler = () => {
+        callback();
+      };
+      ipcRenderer.on(IPC_CHANNELS.overlayUploadImageRequested, handler);
+      return () => {
+        ipcRenderer.removeListener(IPC_CHANNELS.overlayUploadImageRequested, handler);
+      };
+    },
     openWhiteboard: () => ipcRenderer.invoke(IPC_CHANNELS.overlayOpenWhiteboard),
     onNavigateWhiteboard: (callback) => {
       const handler = () => {
@@ -27,6 +57,29 @@ const desktopAPI: DesktopAPI = {
       ipcRenderer.on(IPC_CHANNELS.overlayNavigateWhiteboard, handler);
       return () => {
         ipcRenderer.removeListener(IPC_CHANNELS.overlayNavigateWhiteboard, handler);
+      };
+    },
+    openDashboard: () => ipcRenderer.invoke(IPC_CHANNELS.overlayOpenDashboard),
+    onNavigateDashboard: (callback) => {
+      const handler = () => {
+        callback();
+      };
+      ipcRenderer.on(IPC_CHANNELS.overlayNavigateDashboard, handler);
+      return () => {
+        ipcRenderer.removeListener(IPC_CHANNELS.overlayNavigateDashboard, handler);
+      };
+    },
+    placeObject: (object) => ipcRenderer.invoke(IPC_CHANNELS.overlayPlaceObject, object),
+    onPlaceObjectRequested: (callback) => {
+      const handler = (
+        _event: Electron.IpcRendererEvent,
+        object: OverlayPlaceObjectPayload,
+      ) => {
+        callback(object);
+      };
+      ipcRenderer.on(IPC_CHANNELS.overlayPlaceObjectRequested, handler);
+      return () => {
+        ipcRenderer.removeListener(IPC_CHANNELS.overlayPlaceObjectRequested, handler);
       };
     },
     clear: () => ipcRenderer.invoke(IPC_CHANNELS.overlayClear),
