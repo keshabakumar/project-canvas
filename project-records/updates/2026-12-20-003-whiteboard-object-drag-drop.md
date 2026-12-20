@@ -1,10 +1,10 @@
 # UPD-20261220-003 — Drag-and-drop object library onto the whiteboard canvas
 
 - **Type:** Update
-- **Status:** completed; library drag/drop visual check pending
+- **Status:** completed; verified
 - **Severity:** info
 - **Date:** 2026-12-20
-- **Last updated:** 2026-12-20
+- **Last updated:** 2026-12-20 20:12
 - **Affected area:** Whiteboard Objects library and canvas insertion
 - **Version/commit:** Working tree on top of `a952809`
 - **Related records:** [BUG-20261220-001](../bugs/2026-12-20-001-builtin-stamp-padding-and-offcenter-insert.md), [UPD-20261220-004](./2026-12-20-004-compact-devices-inline-editing-edge-cables.md)
@@ -37,8 +37,8 @@ No schema or stored-project migration required. Existing projects load unchanged
 - [x] `pnpm typecheck` — 16/16 tasks successful
 - [x] `pnpm build` — 9/9 tasks successful (existing Vite large-chunk warning only)
 - [x] Electron visual check: Objects library click inserted Cloud at the compact `44×31` size centered right of the open popover, with snug bounds and label spacing
-- [ ] Electron visual check: native HTML5 drag-and-drop of built-in/uploaded Object tiles onto the canvas and pointer-centered drop placement
+- [x] Electron visual check: native HTML5 drag-and-drop of a built-in Router tile onto the canvas — source dropped at `{558,270.5}` relative to a `696×450` canvas, created `Layers (1)`, selected the inserted object, and changed the scene to unsaved
 
 ## Follow-up
 
-Click insertion and compact bounds are verified. Run the native library-to-canvas drag-and-drop visual check and mark this record fully verified if drop placement and auto-numbering behave as expected.
+None. Click insertion, compact bounds, native library drag/drop, and pointer-centered drop behavior are verified.

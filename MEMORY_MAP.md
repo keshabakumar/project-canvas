@@ -4,21 +4,20 @@
 > Update this file before ending any turn with work completed.
 > A new session should resume from **Current resume point** unless the user supplies a new instruction.
 
-Last updated: 2026-12-20 19:29
+Last updated: 2026-12-20 20:24
 Repo: `C:\Users\kesha\Desktop\White board + pen`
-Latest commit: `a952809` (about to commit and push all verified updates + MIT License to `origin/main`)
-Worktree: clean pending commit containing `LICENSE`, `CONTRIBUTING.md`, `README.md`, `package.json`, `apps/desktop/*`, `packages/*`, `AGENTS.md`, `opencode.json`, `MEMORY_MAP.md`, and `project-records/`.
+Latest commit: `69d3b6a fix: combine annotation cursor controls`
+Worktree: audit memory update pending; `UPD-20261220-010` and combined-cursor code are committed locally.
 
 ## Current resume point
 
-- **Status:** Added MIT `LICENSE`, `CONTRIBUTING.md`, package `license`/`author` metadata, updated `README.md` (`88` tests / `14` suites, MIT badge & link), and synced everything to GitHub `origin/main` (`UPD-20261220-009`).
-- **Last request:** Update GitHub and add license + related files (`UPD-20261220-009`).
-- **Next action:** None blocking. Optional: upload the rebuilt `.exe` files from `apps/desktop/release/` as a GitHub Release attachment if distributing publicly.
+- **Status:** Native drag/drop is verified; two cursor controls are combined into one Cursor & Select control (`UPD-20261220-010`). Commit `69d3b6a` is ready locally, and both Windows EXEs were rebuilt successfully.
+- **Last request:** Combine the duplicate annotation cursor buttons, commit to GitHub, and update the EXE builds.
+- **Next action:** Push commit `69d3b6a` to `origin/main`, then confirm the remote is synchronized.
 - **Blockers:** None.
 
 ## Active tasks
 
-- [ ] Optional: native library-to-canvas drag/drop visual check (`UPD-20261220-003`).
 - [ ] Optional: earlier visual smoke checks for minimap, Draw popover, and overlay Redo.
 - [ ] Discuss/pick priority among remaining static-review bug candidates below.
 
@@ -31,6 +30,12 @@ Worktree: clean pending commit containing `LICENSE`, `CONTRIBUTING.md`, `README.
 - **Stale release docs** (`docs/RELEASE-CHECKLIST.md`): still says `49/49` tests across `9` files and `298×35px` pill; current suite is 85 tests across 14 files and the pill includes direct Redo.
 
 ## Completed tasks
+
+### 2026-12-20 — Combined annotation cursor button (`UPD-20261220-010`)
+
+- Merged the two adjacent cursor buttons in `apps/desktop/src/toolbar-main.tsx` into one **Cursor & Select** button opening a unified popover (`Desktop cursor` `ON`/`OFF` toggle + `Move`, `Box`, `Circle`, `Hand`).
+- Tightened toolbar length (`584` → `548` single / `614` → `578` multi) and updated `select` popover fallback (`188×142`) in `apps/desktop/electron/main/overlay-manager.ts`.
+- Project record: added `UPD-20261220-010`; registered in `project-records/INDEX.md`.
 
 ### 2026-12-20 — Annotation shortcuts fix across overlay and toolbar (`BUG-20261220-004`)
 
@@ -105,6 +110,11 @@ Worktree: clean pending commit containing `LICENSE`, `CONTRIBUTING.md`, `README.
 
 ## Verification
 
+- 2026-12-20 Commit `69d3b6a`: `pnpm test` 88/88, `pnpm typecheck` 16/16, `pnpm build` 9/9.
+- 2026-12-20 `pnpm package:win:exe`: rebuilt `apps/desktop/release/Project Canvas Setup 0.1.0.exe` (109.75 MB) and `apps/desktop/release/Project Canvas 0.1.0.exe` (96.03 MB).
+- 2026-12-20 Native HTML5 drag/drop: a Router tile dragged from the Objects library onto the whiteboard canvas created `Layers (1)`, selected the inserted object, and marked the scene unsaved at target `{558,270.5}`.
+- 2026-12-20 20:02 `pnpm typecheck`: **16/16**; `pnpm build`: **9/9**.
+- 2026-12-20 20:02 Electron check (`verify-single-cursor.cjs`): `PILL_INFO: {"winW":548,"pillW":496,"pillClipped":false,"cursorBtnCount":1}`, `POPOVER_INFO: {"open":true,"clippedTop":false,"hasDesktopCursor":true,"hasMove":true,"hasBox":true,"hasCircle":true}`, `AFTER_DESKTOP_CLICK: click-through` (screenshot `r4-single-cursor-popover.png` confirms `Hand` in grid).
 - 2026-12-20 19:06 `pnpm test`: **88/88 (14 files)**; `pnpm typecheck`: **16/16**; `pnpm build`: **9/9**.
 - 2026-12-20 19:07 Electron shortcut check (`verify-annotation-shortcuts.cjs`):
   - `OVERLAY_SHORTCUTS`: `{"r":"rect","o":"ellipse","w":"cable","e":"eraser","width":{"wBefore":3.5,"wAfterInc":4.5,"wAfterDec":3.5},"swapWorked":true,"shiftOOpenFromOverlay":true,"shiftOCloseFromOverlay":true}`

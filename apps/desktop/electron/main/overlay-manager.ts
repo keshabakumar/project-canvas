@@ -18,8 +18,8 @@ import { createOverlayAdapter, type OverlayAdapter } from "../platform/overlay-a
 const TOOLBAR_THICKNESS = 44;
 // Sized generously so the compact pill (all categorized tools + Zoom + Objects +
 // Upload + FG/BG swatches + Undo/Redo + Dashboard + Whiteboard + Exit) never clips.
-const TOOLBAR_LENGTH_SINGLE = 584;
-const TOOLBAR_LENGTH_MULTI = 614;
+const TOOLBAR_LENGTH_SINGLE = 548;
+const TOOLBAR_LENGTH_MULTI = 578;
 const TOOLBAR_EDGE_MARGIN = 14;
 
 export interface WindowTarget {
@@ -511,7 +511,7 @@ export class OverlayManager {
       popover === "color"
         ? 216
         : popover === "select"
-          ? 92
+          ? 142
           : popover === "draw"
             ? 248
             : popover === "shapes"
@@ -527,7 +527,7 @@ export class OverlayManager {
       popover === "color"
         ? 212
         : popover === "select"
-          ? 172
+          ? 188
           : popover === "draw"
             ? 228
             : popover === "shapes"

@@ -340,8 +340,9 @@ function QuickToolbarApp(): React.ReactElement {
     !isClickThrough && SHAPE_TOOLS.some((t) => t.id === toolState.tool);
   const isCableActive = !isClickThrough && toolState.tool === "cable";
 
-  const SelectIcon =
-    SELECT_TOOLS.find((t) => t.id === toolState.tool)?.icon ?? BoxSelect;
+  const SelectIcon = isClickThrough
+    ? MousePointer2
+    : (SELECT_TOOLS.find((t) => t.id === toolState.tool)?.icon ?? MousePointer2);
   const DrawIcon =
     DRAW_TOOLS.find((t) => t.id === toolState.tool)?.icon ?? PenTool;
   const ShapeIcon =
@@ -430,33 +431,11 @@ function QuickToolbarApp(): React.ReactElement {
           )}
         </div>
 
-        {/* Cursor / Click-through to desktop */}
+        {/* Combined Cursor (Desktop click-through) & Select/Pan bundle */}
         <button
           type="button"
-          title="Click-through to desktop (Esc)"
-          aria-label="Desktop cursor mode"
-          onClick={() => {
-            if (popover !== "none") setOpenPopover("none");
-            void window.desktopAPI?.overlay.setClickThrough(!isClickThrough);
-          }}
-          className={btnClass}
-          style={{
-            ...NO_DRAG,
-            cursor: "pointer",
-            backgroundColor: isClickThrough ? "rgba(59, 130, 246, 0.28)" : "transparent",
-            color: isClickThrough ? "#60a5fa" : "#d1d5db",
-          }}
-        >
-          <MousePointer2 size={14} strokeWidth={1.6} />
-        </button>
-
-        <span className={dividerClass} style={{ backgroundColor: "rgba(255,255,255,0.12)" }} />
-
-        {/* Select & Navigation bundle (Move, Box Select, Circle Select, Pan) */}
-        <button
-          type="button"
-          title="Select & Pan (Move, Box, Circle, Hand)"
-          aria-label="Select and pan tools"
+          title="Cursor & Select (Desktop click-through, Move, Box, Circle, Pan)"
+          aria-label="Cursor and select tools"
           aria-expanded={popover === "select"}
           onClick={() => togglePopover("select")}
           className={btnClass}
@@ -464,8 +443,13 @@ function QuickToolbarApp(): React.ReactElement {
             ...NO_DRAG,
             cursor: "pointer",
             backgroundColor:
-              isSelectActive || popover === "select" ? "rgba(59, 130, 246, 0.28)" : "transparent",
-            color: isSelectActive || popover === "select" ? "#60a5fa" : "#d1d5db",
+              isClickThrough || isSelectActive || popover === "select"
+                ? "rgba(59, 130, 246, 0.28)"
+                : "transparent",
+            color:
+              isClickThrough || isSelectActive || popover === "select"
+                ? "#60a5fa"
+                : "#d1d5db",
           }}
         >
           <SelectIcon size={14} strokeWidth={1.6} />
@@ -794,37 +778,76 @@ function QuickToolbarApp(): React.ReactElement {
         </button>
       </div>
 
-      {/* Popover: Select & Pan tools */}
+      {/* Popover: Combined Desktop Cursor & Select/Pan tools */}
       {popover === "select" ? (
         <div
           ref={popoverRef}
           role="dialog"
-          aria-label="Select and pan menu"
-          className="grid w-[160px] shrink-0 grid-cols-2 gap-1 rounded-xl border p-2"
+          aria-label="Cursor and select menu"
+          className="flex w-[176px] shrink-0 flex-col gap-1.5 rounded-xl border p-2"
           style={popoverSurface}
         >
-          {SELECT_TOOLS.map((item) => {
-            const Icon = item.icon;
-            const active = !isClickThrough && toolState.tool === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                title={item.label}
-                onClick={() => pickTool(item.id)}
-                className="flex h-8 items-center gap-1.5 rounded-md border px-2 text-[10px]"
-                style={{
-                  cursor: "pointer",
-                  borderColor: active ? "#3b82f6" : "rgba(255,255,255,0.1)",
-                  backgroundColor: active ? "rgba(59,130,246,0.25)" : "transparent",
-                  color: active ? "#60a5fa" : "#e5e7eb",
-                }}
-              >
-                <Icon size={12} strokeWidth={1.6} />
-                <span className="truncate">{item.label.split(" ")[0]}</span>
-              </button>
-            );
-          })}
+          <button
+            type="button"
+            title="Click through to Windows desktop (Ctrl+Shift+X / Esc)"
+            aria-pressed={isClickThrough}
+            onClick={() => {
+              void window.desktopAPI?.overlay.setClickThrough(!isClickThrough);
+              setOpenPopover("none");
+            }}
+            className="flex h-8 w-full items-center justify-between gap-2 rounded-md border px-2 text-[10px] font-medium"
+            style={{
+              cursor: "pointer",
+              borderColor: isClickThrough ? "#3b82f6" : "rgba(255,255,255,0.14)",
+              backgroundColor: isClickThrough
+                ? "rgba(59,130,246,0.28)"
+                : "rgba(255,255,255,0.04)",
+              color: isClickThrough ? "#60a5fa" : "#e5e7eb",
+            }}
+          >
+            <span className="flex items-center gap-1.5">
+              <MousePointer2 size={12} strokeWidth={1.6} />
+              <span>Desktop cursor</span>
+            </span>
+            <span
+              className="rounded px-1 py-px text-[8px] font-semibold"
+              style={{
+                backgroundColor: isClickThrough
+                  ? "rgba(59,130,246,0.32)"
+                  : "rgba(255,255,255,0.08)",
+                color: isClickThrough ? "#93c5fd" : "#9ca3af",
+              }}
+            >
+              {isClickThrough ? "ON" : "OFF"}
+            </span>
+          </button>
+          <div
+            className="grid grid-cols-2 gap-1 border-t pt-1.5"
+            style={{ borderColor: "rgba(255,255,255,0.1)" }}
+          >
+            {SELECT_TOOLS.map((item) => {
+              const Icon = item.icon;
+              const active = !isClickThrough && toolState.tool === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  title={item.label}
+                  onClick={() => pickTool(item.id)}
+                  className="flex h-7 items-center gap-1.5 rounded-md border px-2 text-[10px]"
+                  style={{
+                    cursor: "pointer",
+                    borderColor: active ? "#3b82f6" : "rgba(255,255,255,0.1)",
+                    backgroundColor: active ? "rgba(59,130,246,0.25)" : "transparent",
+                    color: active ? "#60a5fa" : "#e5e7eb",
+                  }}
+                >
+                  <Icon size={12} strokeWidth={1.6} />
+                  <span className="truncate">{item.label.split(" ")[0]}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       ) : null}
 
