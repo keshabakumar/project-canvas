@@ -164,6 +164,7 @@ function QuickToolbarApp(): React.ReactElement {
 
   useEffect(() => {
     if (!window.desktopAPI) return;
+    void window.desktopAPI.overlay.setClickThrough(true).then(setOverlayState).catch(() => {});
     void window.desktopAPI.overlay.getState().then(setOverlayState).catch(() => {});
     void window.desktopAPI.overlay.getToolState().then(setToolState).catch(() => {});
     void window.desktopAPI.overlay.getToolbarDock().then(setDock).catch(() => {});
@@ -787,40 +788,6 @@ function QuickToolbarApp(): React.ReactElement {
           className="flex w-[176px] shrink-0 flex-col gap-1.5 rounded-xl border p-2"
           style={popoverSurface}
         >
-          <button
-            type="button"
-            title="Click through to Windows desktop (Ctrl+Shift+X / Esc)"
-            aria-pressed={isClickThrough}
-            onClick={() => {
-              void window.desktopAPI?.overlay.setClickThrough(!isClickThrough);
-              setOpenPopover("none");
-            }}
-            className="flex h-8 w-full items-center justify-between gap-2 rounded-md border px-2 text-[10px] font-medium"
-            style={{
-              cursor: "pointer",
-              borderColor: isClickThrough ? "#3b82f6" : "rgba(255,255,255,0.14)",
-              backgroundColor: isClickThrough
-                ? "rgba(59,130,246,0.28)"
-                : "rgba(255,255,255,0.04)",
-              color: isClickThrough ? "#60a5fa" : "#e5e7eb",
-            }}
-          >
-            <span className="flex items-center gap-1.5">
-              <MousePointer2 size={12} strokeWidth={1.6} />
-              <span>Desktop cursor</span>
-            </span>
-            <span
-              className="rounded px-1 py-px text-[8px] font-semibold"
-              style={{
-                backgroundColor: isClickThrough
-                  ? "rgba(59,130,246,0.32)"
-                  : "rgba(255,255,255,0.08)",
-                color: isClickThrough ? "#93c5fd" : "#9ca3af",
-              }}
-            >
-              {isClickThrough ? "ON" : "OFF"}
-            </span>
-          </button>
           <div
             className="grid grid-cols-2 gap-1 border-t pt-1.5"
             style={{ borderColor: "rgba(255,255,255,0.1)" }}

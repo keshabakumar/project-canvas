@@ -10,6 +10,38 @@ describe("pdf-engine", () => {
     expect(color.blue).toBeCloseTo(0.5, 2);
   });
 
+  it("exports text and text-highlight rectangles", async () => {
+    const sourceDoc = await PDFDocument.create();
+    sourceDoc.addPage([600, 800]);
+    const sourceBytes = await sourceDoc.save();
+
+    const exportedBytes = await exportAnnotatedPdf(sourceBytes, {
+      1: [
+        {
+          id: "text-1",
+          kind: "text",
+          color: "#111827",
+          width: 1,
+          opacity: 1,
+          text: "Placed text",
+          fontSize: 14,
+          points: [{ x: 0.2, y: 0.3 }],
+        },
+        {
+          id: "text-highlight-1",
+          kind: "text-highlight",
+          color: "#eab308",
+          width: 1,
+          opacity: 0.35,
+          points: [{ x: 0.1, y: 0.2 }],
+          rects: [{ x: 0.1, y: 0.2, width: 0.25, height: 0.04 }],
+        },
+      ],
+    });
+
+    expect(exportedBytes.byteLength).toBeGreaterThan(sourceBytes.byteLength);
+  });
+
   it("exports an annotated PDF without mutating the source document", async () => {
     const sourceDoc = await PDFDocument.create();
     sourceDoc.addPage([600, 800]);

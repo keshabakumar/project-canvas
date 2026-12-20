@@ -1,8 +1,15 @@
-import { PDFDocument, rgb, type RGB } from "pdf-lib";
+import { PDFDocument, rgb, StandardFonts, type RGB } from "pdf-lib";
 
 export interface NormalizedPoint {
   x: number; // 0..1 across page width
   y: number; // 0..1 across page height (top-down)
+}
+
+export interface PdfAnnotationRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 export interface PdfAnnotationStroke {
@@ -11,6 +18,10 @@ export interface PdfAnnotationStroke {
   width: number; // thickness in PDF points
   opacity: number;
   points: NormalizedPoint[];
+  kind?: "stroke" | "text" | "text-highlight";
+  text?: string;
+  fontSize?: number;
+  rects?: PdfAnnotationRect[];
 }
 
 export type PdfAnnotationsByPage = Record<number, PdfAnnotationStroke[]>;
@@ -40,6 +51,7 @@ export async function exportAnnotatedPdf(
 ): Promise<Uint8Array> {
   const doc = await PDFDocument.load(sourcePdfBytes);
   const pages = doc.getPages();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
 
   for (const [pageNumberStr, strokes] of Object.entries(annotationsByPage)) {
     const pageIndex = Number(pageNumberStr) - 1;
@@ -49,9 +61,36 @@ export async function exportAnnotatedPdf(
     const { width, height } = page.getSize();
 
     for (const stroke of strokes) {
-      if (stroke.points.length < 2) continue;
       const color = hexToPdfRgb(stroke.color);
 
+      if (stroke.kind === "text" && stroke.text && stroke.points[0]) {
+        const point = stroke.points[0];
+        page.drawText(stroke.text, {
+          x: point.x * width,
+          y: (1 - point.y) * height - (stroke.fontSize ?? 14),
+          size: stroke.fontSize ?? 14,
+          font,
+          color,
+          opacity: stroke.opacity,
+        });
+        continue;
+      }
+
+      if (stroke.kind === "text-highlight" && stroke.rects) {
+        for (const rect of stroke.rects) {
+          page.drawRectangle({
+            x: rect.x * width,
+            y: (1 - rect.y - rect.height) * height,
+            width: rect.width * width,
+            height: rect.height * height,
+            color,
+            opacity: stroke.opacity,
+          });
+        }
+        continue;
+      }
+
+      if (stroke.points.length < 2) continue;
       for (let i = 1; i < stroke.points.length; i += 1) {
         const a = stroke.points[i - 1];
         const b = stroke.points[i];

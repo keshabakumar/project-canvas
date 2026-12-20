@@ -126,15 +126,6 @@ function registerShortcuts(manager: OverlayManager): void {
     }
   });
 
-  globalShortcut.register("CommandOrControl+Shift+X", () => {
-    const current = manager.getState();
-    if (current === "drawing" || current === "frozen") {
-      manager.setClickThrough(true);
-    } else if (current === "click-through") {
-      manager.setClickThrough(false);
-    }
-  });
-
   globalShortcut.register("CommandOrControl+Shift+F", () => {
     const current = manager.getState();
     if (current === "inactive") {

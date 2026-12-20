@@ -21,6 +21,13 @@ import { useAppStore } from "../stores/useAppStore";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
+interface PdfTextRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export function PdfWorkspacePage(): React.ReactElement {
   const lastPickedPdf = useAppStore((s) => s.lastPickedPdf);
   const setLastPickedPdf = useAppStore((s) => s.setLastPickedPdf);
@@ -32,8 +39,11 @@ export function PdfWorkspacePage(): React.ReactElement {
   const [pageCount, setPageCount] = useState(0);
   const [zoom, setZoom] = useState(1.25);
   const [color, setColor] = useState<string>(ANNOTATION_COLORS[0]);
-  const [pdfTool, setPdfTool] = useState<"pen" | "highlighter" | "eraser">("pen");
+  const [pdfTool, setPdfTool] = useState<"pen" | "highlighter" | "text-highlighter" | "text" | "eraser">("pen");
   const [strokeWidth, setStrokeWidth] = useState(2.5);
+  const [textInput, setTextInput] = useState("Text");
+  const [textFontSize, setTextFontSize] = useState(14);
+  const [textRectsByPage, setTextRectsByPage] = useState<Record<number, PdfTextRect[]>>({});
   const [annotations, setAnnotations] = useState<PdfAnnotationsByPage>({});
   const [error, setError] = useState<string | null>(null);
 
@@ -124,13 +134,41 @@ export function PdfWorkspacePage(): React.ReactElement {
       const toDraw = active ? [...pageStrokes, active] : pageStrokes;
 
       for (const stroke of toDraw) {
-        if (stroke.points.length < 2) continue;
         ctx.save();
+        ctx.globalAlpha = stroke.opacity;
+
+        if (stroke.kind === "text" && stroke.text && stroke.points[0]) {
+          const point = stroke.points[0];
+          ctx.fillStyle = stroke.color;
+          ctx.font = `${(stroke.fontSize ?? 14) * zoom}px sans-serif`;
+          ctx.textBaseline = "top";
+          ctx.fillText(stroke.text, point.x * canvas.width, point.y * canvas.height);
+          ctx.restore();
+          continue;
+        }
+
+        if (stroke.kind === "text-highlight" && stroke.rects) {
+          ctx.fillStyle = stroke.color;
+          for (const rect of stroke.rects) {
+            ctx.fillRect(
+              rect.x * canvas.width,
+              rect.y * canvas.height,
+              rect.width * canvas.width,
+              rect.height * canvas.height,
+            );
+          }
+          ctx.restore();
+          continue;
+        }
+
+        if (stroke.points.length < 2) {
+          ctx.restore();
+          continue;
+        }
         ctx.strokeStyle = stroke.color;
         ctx.lineWidth = stroke.width * zoom;
         ctx.lineCap = "round";
         ctx.lineJoin = "round";
-        ctx.globalAlpha = stroke.opacity;
         ctx.beginPath();
         const first = stroke.points[0]!;
         ctx.moveTo(first.x * canvas.width, first.y * canvas.height);
@@ -163,6 +201,25 @@ export function PdfWorkspacePage(): React.ReactElement {
       const ctx = pdfCanvas.getContext("2d");
       if (!ctx) return;
       renderTask = page.render({ canvasContext: ctx, viewport, canvas: pdfCanvas });
+      void page.getTextContent().then((content) => {
+        if (cancelled) return;
+        const rects: PdfTextRect[] = [];
+        for (const item of content.items) {
+          if (!("str" in item) || !item.str.trim()) continue;
+          const transform = item.transform;
+          if (!Array.isArray(transform) || transform.length < 6) continue;
+          const point = viewport.convertToViewportPoint(transform[4]!, transform[5]!);
+          const fontHeight = Math.max(6, Math.abs(item.height ?? transform[3]!) * viewport.scale);
+          const itemWidth = Math.max(2, Math.abs(item.width) * viewport.scale);
+          rects.push({
+            x: point[0] / pdfCanvas.width,
+            y: Math.max(0, (point[1] - fontHeight) / pdfCanvas.height),
+            width: itemWidth / pdfCanvas.width,
+            height: fontHeight / pdfCanvas.height,
+          });
+        }
+        setTextRectsByPage((prev) => ({ ...prev, [pageNumber]: rects }));
+      }).catch(() => {});
       void renderTask.promise
         .then(() => {
           if (!cancelled) redrawAnnotations(null);
@@ -203,14 +260,57 @@ export function PdfWorkspacePage(): React.ReactElement {
       isDrawingRef.current = true;
       setAnnotations((prev) => {
         const list = prev[pageNumber] ?? [];
-        const next = list.filter(
-          (st) => !st.points.some((p) => Math.hypot(p.x - pt.x, p.y - pt.y) < 0.03),
-        );
+        const next = list.filter((st) => {
+          if (st.kind === "text" && st.points[0]) {
+            const textPoint = st.points[0];
+            return !(pt.x >= textPoint.x - 0.03 && pt.x <= textPoint.x + 0.2 && pt.y >= textPoint.y - 0.03 && pt.y <= textPoint.y + 0.06);
+          }
+          if (st.kind === "text-highlight" && st.rects) {
+            return !st.rects.some((rect) => pt.x >= rect.x && pt.x <= rect.x + rect.width && pt.y >= rect.y && pt.y <= rect.y + rect.height);
+          }
+          return !st.points.some((p) => Math.hypot(p.x - pt.x, p.y - pt.y) < 0.03);
+        });
         return next.length === list.length ? prev : { ...prev, [pageNumber]: next };
       });
       return;
     }
+    if (pdfTool === "text") {
+      const value = textInput.trim();
+      if (value) {
+        setAnnotations((prev) => ({
+          ...prev,
+          [pageNumber]: [
+            ...(prev[pageNumber] ?? []),
+            {
+              id: `pdf-text-${Date.now()}`,
+              kind: "text",
+              color,
+              width: 1,
+              opacity: 1,
+              text: value,
+              fontSize: textFontSize,
+              points: [pt],
+            },
+          ],
+        }));
+      }
+      return;
+    }
+
     isDrawingRef.current = true;
+    if (pdfTool === "text-highlighter") {
+      activeStrokeRef.current = {
+        id: `pdf-text-highlight-${Date.now()}`,
+        kind: "text-highlight",
+        color,
+        width: 1,
+        opacity: 0.35,
+        points: [pt],
+        rects: [],
+      };
+      return;
+    }
+
     const isHighlight = pdfTool === "highlighter";
     activeStrokeRef.current = {
       id: `pdf-st-${Date.now()}`,
@@ -227,15 +327,51 @@ export function PdfWorkspacePage(): React.ReactElement {
     if (pdfTool === "eraser") {
       setAnnotations((prev) => {
         const list = prev[pageNumber] ?? [];
-        const next = list.filter(
-          (st) => !st.points.some((p) => Math.hypot(p.x - pt.x, p.y - pt.y) < 0.03),
-        );
+        const next = list.filter((st) => {
+          if (st.kind === "text" && st.points[0]) {
+            const textPoint = st.points[0];
+            return !(pt.x >= textPoint.x - 0.03 && pt.x <= textPoint.x + 0.2 && pt.y >= textPoint.y - 0.03 && pt.y <= textPoint.y + 0.06);
+          }
+          if (st.kind === "text-highlight" && st.rects) {
+            return !st.rects.some((rect) => pt.x >= rect.x && pt.x <= rect.x + rect.width && pt.y >= rect.y && pt.y <= rect.y + rect.height);
+          }
+          return !st.points.some((p) => Math.hypot(p.x - pt.x, p.y - pt.y) < 0.03);
+        });
         return next.length === list.length ? prev : { ...prev, [pageNumber]: next };
       });
       return;
     }
     if (!activeStrokeRef.current) return;
     activeStrokeRef.current.points.push(pt);
+
+    if (pdfTool === "text-highlighter") {
+      const rects = textRectsByPage[pageNumber] ?? [];
+      const stroke = activeStrokeRef.current;
+      const previousPoint = stroke.points.at(-2) ?? stroke.points[0]!;
+      const hitPoints: { x: number; y: number }[] = [];
+      for (let step = 0; step <= 12; step += 1) {
+        const amount = step / 12;
+        hitPoints.push({
+          x: previousPoint.x + (pt.x - previousPoint.x) * amount,
+          y: previousPoint.y + (pt.y - previousPoint.y) * amount,
+        });
+      }
+      stroke.rects = [
+        ...stroke.rects ?? [],
+        ...rects.filter((rect) => hitPoints.some((hit) =>
+          hit.x >= rect.x &&
+          hit.x <= rect.x + rect.width &&
+          hit.y >= rect.y &&
+          hit.y <= rect.y + rect.height,
+        )),
+      ].filter((rect, index, all) =>
+        all.findIndex((candidate) =>
+          candidate.x === rect.x && candidate.y === rect.y &&
+          candidate.width === rect.width && candidate.height === rect.height,
+        ) === index,
+      );
+    }
+
     redrawAnnotations(activeStrokeRef.current);
   };
 
@@ -245,6 +381,15 @@ export function PdfWorkspacePage(): React.ReactElement {
     if (!activeStrokeRef.current) return;
     const finished = activeStrokeRef.current;
     activeStrokeRef.current = null;
+    if (finished.kind === "text-highlight") {
+      if ((finished.rects?.length ?? 0) > 0) {
+        setAnnotations((prev) => ({
+          ...prev,
+          [pageNumber]: [...(prev[pageNumber] ?? []), finished],
+        }));
+      }
+      return;
+    }
     if (finished.points.length >= 2) {
       setAnnotations((prev) => ({
         ...prev,
@@ -372,7 +517,7 @@ export function PdfWorkspacePage(): React.ReactElement {
         </div>
 
         <div className="flex items-center gap-1.5">
-          {(["pen", "highlighter", "eraser"] as const).map((t) => (
+          {(["pen", "highlighter", "text-highlighter", "text", "eraser"] as const).map((t) => (
             <button
               key={t}
               type="button"
@@ -384,9 +529,31 @@ export function PdfWorkspacePage(): React.ReactElement {
                 color: pdfTool === t ? "var(--accent-text)" : "var(--text-secondary)",
               }}
             >
-              {t}
+              {t === "text-highlighter" ? "Text highlight" : t}
             </button>
           ))}
+          {pdfTool === "text" ? (
+            <>
+              <input
+                type="text"
+                value={textInput}
+                onChange={(e) => setTextInput(e.target.value)}
+                placeholder="Text to place"
+                className="h-7 w-28 rounded-md border bg-transparent px-2 text-[11px]"
+                style={{ borderColor: "var(--border-subtle)", color: "var(--text-primary)" }}
+              />
+              <input
+                type="number"
+                min={6}
+                max={72}
+                value={textFontSize}
+                onChange={(e) => setTextFontSize(Math.max(6, Math.min(72, Number(e.target.value) || 14)))}
+                title="Text size"
+                className="h-7 w-12 rounded-md border bg-transparent px-1 text-[11px]"
+                style={{ borderColor: "var(--border-subtle)", color: "var(--text-primary)" }}
+              />
+            </>
+          ) : null}
           <input
             type="range"
             min={1}
@@ -487,7 +654,7 @@ export function PdfWorkspacePage(): React.ReactElement {
               onPointerUp={handlePointerUp}
               onPointerCancel={handlePointerUp}
               className="absolute inset-0"
-              style={{ touchAction: "none", cursor: getToolCursor(pdfTool, color) }}
+              style={{ touchAction: "none", cursor: getToolCursor(pdfTool === "text-highlighter" ? "text" : pdfTool, color) }}
             />
           </div>
         )}

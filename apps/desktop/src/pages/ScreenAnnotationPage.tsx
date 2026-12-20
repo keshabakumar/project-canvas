@@ -4,7 +4,6 @@ import {
   Circle,
   Eraser,
   Highlighter,
-  MousePointerClick,
   MoveUpRight,
   PenTool,
   Play,
@@ -112,27 +111,6 @@ export function ScreenAnnotationPage(): React.ReactElement {
               type="button"
               onClick={() =>
                 void runOverlayAction(async () => {
-                  const next = await window.desktopAPI!.overlay.setClickThrough(
-                    overlayState !== "click-through",
-                  );
-                  setOverlayState(next);
-                })
-              }
-              className="flex h-9 items-center gap-2 rounded-md border px-3 text-[12px] font-medium"
-              style={{
-                backgroundColor: "var(--bg-elevated)",
-                borderColor: "var(--border-subtle)",
-                color: "var(--text-primary)",
-              }}
-            >
-              <MousePointerClick size={14} strokeWidth={1.5} />
-              <span>{overlayState === "click-through" ? "Resume drawing" : "Click-through"}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                void runOverlayAction(async () => {
                   const next = await window.desktopAPI!.overlay.setFrozen(overlayState !== "frozen");
                   setOverlayState(next);
                 })
@@ -211,10 +189,6 @@ export function ScreenAnnotationPage(): React.ReactElement {
             <div className="flex items-center gap-2">
               <span className="keycap">Ctrl+Shift+A</span>
               <span>Toggle overlay</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="keycap">Ctrl+Shift+X</span>
-              <span>Toggle click-through</span>
             </div>
             <div className="flex items-center gap-2">
               <span className="keycap">Ctrl+Shift+F</span>

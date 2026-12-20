@@ -4,16 +4,16 @@
 > Update this file before ending any turn with work completed.
 > A new session should resume from **Current resume point** unless the user supplies a new instruction.
 
-Last updated: 2026-12-20 20:24
+Last updated: 2026-12-20 21:29
 Repo: `C:\Users\kesha\Desktop\White board + pen`
 Latest commit: `2488e70 fix: combine annotation cursor controls` (implementation)
 Worktree: audit memory update pending; `UPD-20261220-010` and combined-cursor code are committed locally.
 
 ## Current resume point
 
-- **Status:** Native drag/drop is verified; two cursor controls are combined into one Cursor & Select control (`UPD-20261220-010`). Implementation commit `2488e70` and final publish record `c7bc531` are pushed to `origin/main`; both Windows EXEs were rebuilt successfully.
-- **Last request:** Combine the duplicate annotation cursor buttons, commit to GitHub, and update the EXE builds.
-- **Next action:** None blocking. Restart `pnpm dev` after packaging if needed.
+- **Status:** Implemented PDF text placement, normal/text highlights, and removed the desktop cursor ON/OFF toggle (`UPD-20261220-011`). Full tests/typecheck/build pass, portable EXE starts, and both EXE artifacts are rebuilt; commit/push remain.
+- **Last request:** Keep desktop cursor always on, add PDF text, and add normal plus text-only highlighting.
+- **Next action:** Commit `UPD-20261220-011`, push `main`, then confirm remote synchronization.
 - **Blockers:** None.
 
 ## Active tasks
@@ -110,6 +110,8 @@ Worktree: audit memory update pending; `UPD-20261220-010` and combined-cursor co
 
 ## Verification
 
+- 2026-12-20 21:29: Full suite 89/89; typecheck 16/16; build 9/9; PDF focused tests 3/3.
+- 2026-12-20 21:29: Portable EXE started with a `Project Canvas` process; NSIS and portable EXEs rebuilt at 109.75 MB and 96.03 MB.
 - 2026-12-20 Commit `2488e70`: `pnpm test` 88/88, `pnpm typecheck` 16/16, `pnpm build` 9/9; pushed to `origin/main`.
 - 2026-12-20 `pnpm package:win:exe`: rebuilt `apps/desktop/release/Project Canvas Setup 0.1.0.exe` (109.75 MB) and `apps/desktop/release/Project Canvas 0.1.0.exe` (96.03 MB).
 - 2026-12-20 Native HTML5 drag/drop: a Router tile dragged from the Objects library onto the whiteboard canvas created `Layers (1)`, selected the inserted object, and marked the scene unsaved at target `{558,270.5}`.
