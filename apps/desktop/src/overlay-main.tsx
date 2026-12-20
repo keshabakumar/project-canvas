@@ -79,6 +79,9 @@ function OverlayApp(): React.ReactElement {
           const next = { ...toolStateRef.current, ...patch };
           setToolState(next);
           void window.desktopAPI?.overlay.setToolState(next);
+          if (patch.tool) {
+            void window.desktopAPI?.overlay.setClickThrough(false);
+          }
         },
         sendAction: (action) => {
           if (action === "undo") canvasRef.current?.undo();

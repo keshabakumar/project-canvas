@@ -438,7 +438,10 @@ function QuickToolbarApp(): React.ReactElement {
           title="Cursor & Select (Desktop click-through, Move, Box, Circle, Pan)"
           aria-label="Cursor and select tools"
           aria-expanded={popover === "select"}
-          onClick={() => togglePopover("select")}
+          onClick={() => {
+            void window.desktopAPI?.overlay.setClickThrough(true);
+            togglePopover("select");
+          }}
           className={btnClass}
           style={{
             ...NO_DRAG,

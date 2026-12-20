@@ -19,5 +19,6 @@ Last updated: 2026-12-20 20:12
 | UPD-20261220-009 | Update | 2026-12-20 | info     | completed                                  | Added MIT LICENSE, CONTRIBUTING.md, package metadata, and synced GitHub `origin/main`   | [Open](updates/2026-12-20-009-mit-license-and-github-update.md)              |
 | UPD-20261220-010 | Update | 2026-12-20 | info     | verified                                   | Combined duplicate cursor buttons into unified Cursor & Select button on annotation bar | [Open](updates/2026-12-20-010-combined-annotation-cursor-button.md)          |
 | UPD-20261220-011 | Update | 2026-12-20 | info     | implemented; visual verification pending   | Added PDF text, normal/text highlights, and removed desktop cursor ON/OFF controls | [Open](updates/2026-12-20-011-pdf-text-and-text-highlight.md)          |
+| BUG-20261220-005 | Bug    | 2026-12-20 | high     | fixed; verified packaged startup           | Cursor selected but Windows desktop controls remained blocked | [Open](bugs/2026-12-20-005-default-annotation-desktop-cursor.md)          |
 
 Static-review bug candidates listed in `MEMORY_MAP.md` are not yet recorded in this index.

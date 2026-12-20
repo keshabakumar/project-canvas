@@ -120,7 +120,7 @@ function registerShortcuts(manager: OverlayManager): void {
   globalShortcut.register("CommandOrControl+Shift+A", () => {
     const current = manager.getState();
     if (current === "inactive") {
-      manager.activate();
+      manager.activateClickThrough();
     } else {
       manager.deactivate();
     }
@@ -129,7 +129,7 @@ function registerShortcuts(manager: OverlayManager): void {
   globalShortcut.register("CommandOrControl+Shift+F", () => {
     const current = manager.getState();
     if (current === "inactive") {
-      manager.activate();
+      manager.activateClickThrough();
       manager.setFrozen(true);
     } else if (current === "frozen") {
       manager.setFrozen(false);

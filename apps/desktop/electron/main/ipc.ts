@@ -100,7 +100,7 @@ export function registerIpcHandlers(
   });
 
   ipcMain.handle(IPC_CHANNELS.overlayActivate, (_event, displayId: unknown) => {
-    return overlayManager.activate(optionalDisplayIdSchema.parse(displayId));
+    return overlayManager.activateClickThrough(optionalDisplayIdSchema.parse(displayId));
   });
 
   ipcMain.handle(IPC_CHANNELS.overlayDeactivate, () => {
