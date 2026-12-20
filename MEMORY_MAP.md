@@ -4,16 +4,16 @@
 > Update this file before ending any turn with work completed.
 > A new session should resume from **Current resume point** unless the user supplies a new instruction.
 
-Last updated: 2026-12-20 21:39
+Last updated: 2026-12-20 22:13
 Repo: `C:\Users\kesha\Desktop\White board + pen`
 Latest commit: `c9e8009 fix: default annotation desktop cursor passthrough`
 Worktree: audit memory update pending; `UPD-20261220-010` and combined-cursor code are committed locally.
 
 ## Current resume point
 
-- **Status:** Fixed and pushed desktop passthrough so annotation activation and the Cursor button allow Windows clicks by default (`BUG-20261220-005`). Selecting a real tool exits passthrough. Tests, typecheck, build, packaging, and startup pass.
+- **Status:** Added Windows Desktop Cursor gestures: normal left-click passes through, left-hold-drag pans the canvas, and double-left-hold-drag creates a rectangular marquee (`BUG-20261220-006`). Tests/build/package pass; direct gesture visual confirmation remains.
 - **Last request:** Fix the cursor mode so Windows controls are clickable without a separate enable option.
-- **Next action:** None blocking. Direct-click the Windows Start/taskbar once in the packaged app to complete the final visual confirmation.
+- **Next action:** Commit/push the gesture build, then visually verify pan/marquee release behavior in the portable EXE.
 - **Blockers:** None.
 
 ## Active tasks

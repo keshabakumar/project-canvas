@@ -4,6 +4,7 @@ import {
   type DesktopAPI,
   type OverlayAction,
   type OverlayPlaceObjectPayload,
+  type OverlayMouseGesturePayload,
   type OverlayState,
   type OverlayToolState,
   type ToolbarDockState,
@@ -130,6 +131,16 @@ const desktopAPI: DesktopAPI = {
       ipcRenderer.on(IPC_CHANNELS.overlayActionRequested, handler);
       return () => {
         ipcRenderer.removeListener(IPC_CHANNELS.overlayActionRequested, handler);
+      };
+    },
+    onMouseGesture: (callback) => {
+      const handler = (
+        _event: Electron.IpcRendererEvent,
+        payload: OverlayMouseGesturePayload,
+      ) => callback(payload);
+      ipcRenderer.on(IPC_CHANNELS.overlayMouseGesture, handler);
+      return () => {
+        ipcRenderer.removeListener(IPC_CHANNELS.overlayMouseGesture, handler);
       };
     },
     onToolStateChanged: (callback) => {

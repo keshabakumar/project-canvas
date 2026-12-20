@@ -368,6 +368,7 @@ export const IPC_CHANNELS = {
   overlayGetState: "overlay:get-state",
   overlayStateChanged: "overlay:state-changed",
   overlayClearRequested: "overlay:clear-requested",
+  overlayMouseGesture: "overlay:mouse-gesture",
   screenshotCaptureScreen: "screenshot:capture-screen",
   screenshotSaveScreen: "screenshot:save-screen",
   screenshotSaveRegion: "screenshot:save-region",
@@ -401,6 +402,12 @@ export const OverlayPlaceObjectSchema = z.object({
   height: z.number().positive().max(2048).optional(),
 });
 export type OverlayPlaceObjectPayload = z.infer<typeof OverlayPlaceObjectSchema>;
+
+export interface OverlayMouseGesturePayload {
+  type: "pan-start" | "pan-move" | "marquee-start" | "marquee-move" | "gesture-end";
+  x: number;
+  y: number;
+}
 
 export interface ToolbarDockState {
   orientation: ToolbarOrientation;
@@ -440,6 +447,7 @@ export interface DesktopAPI {
     onClearRequested(callback: () => void): () => void;
     onActionRequested(callback: (action: OverlayAction) => void): () => void;
     onToolStateChanged(callback: (state: OverlayToolState) => void): () => void;
+    onMouseGesture(callback: (payload: OverlayMouseGesturePayload) => void): () => void;
   };
   screenshot: {
     captureScreen(displayId?: number): Promise<string | null>;
