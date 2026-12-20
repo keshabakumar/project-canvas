@@ -19,11 +19,6 @@ export interface OverlayCanvasHandle {
   resetView: () => void;
   deleteSelected: () => void;
   placeImage: (dataUrl: string, label?: string, width?: number, height?: number) => void;
-  startPan: (clientX: number, clientY: number) => void;
-  movePan: (clientX: number, clientY: number) => void;
-  startMarquee: (clientX: number, clientY: number) => void;
-  moveMarquee: (clientX: number, clientY: number) => void;
-  finishGesture: () => void;
   getStrokeCount: () => number;
 }
 
@@ -680,58 +675,6 @@ export const OverlayCanvas = React.forwardRef<OverlayCanvasHandle, OverlayCanvas
             },
           ]);
           setSelectedIds([id]);
-        },
-        startPan: (clientX: number, clientY: number) => {
-          panRef.current = { x: clientX, y: clientY, origX: offset.x, origY: offset.y };
-        },
-        movePan: (clientX: number, clientY: number) => {
-          if (!panRef.current) return;
-          setOffset({
-            x: panRef.current.origX + (clientX - panRef.current.x),
-            y: panRef.current.origY + (clientY - panRef.current.y),
-          });
-        },
-        startMarquee: (clientX: number, clientY: number) => {
-          const rect = canvasRef.current?.getBoundingClientRect();
-          const start = {
-            x: ((clientX - (rect?.left ?? 0) - offset.x) / zoom),
-            y: ((clientY - (rect?.top ?? 0) - offset.y) / zoom),
-          };
-          marqueeRef.current = { start, end: start, mode: "rect" };
-          redraw(strokesRef.current, null);
-        },
-        moveMarquee: (clientX: number, clientY: number) => {
-          if (!marqueeRef.current) return;
-          const rect = canvasRef.current?.getBoundingClientRect();
-          marqueeRef.current = {
-            ...marqueeRef.current,
-            end: {
-              x: ((clientX - (rect?.left ?? 0) - offset.x) / zoom),
-              y: ((clientY - (rect?.top ?? 0) - offset.y) / zoom),
-            },
-          };
-          redraw(strokesRef.current, null);
-        },
-        finishGesture: () => {
-          if (panRef.current) {
-            panRef.current = null;
-            return;
-          }
-          if (!marqueeRef.current) return;
-          const m = marqueeRef.current;
-          marqueeRef.current = null;
-          const mx = Math.min(m.start.x, m.end.x);
-          const my = Math.min(m.start.y, m.end.y);
-          const mw = Math.abs(m.end.x - m.start.x);
-          const mh = Math.abs(m.end.y - m.start.y);
-          const ids = strokesRef.current
-            .filter((s) => {
-              const b = getStrokeBounds(s);
-              return b.x + b.width >= mx && b.x <= mx + mw && b.y + b.height >= my && b.y <= my + mh;
-            })
-            .map((s) => s.id);
-          setSelectedIds(ids);
-          redraw(strokesRef.current, null);
         },
         getStrokeCount: () => strokes.length,
       }),

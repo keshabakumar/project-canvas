@@ -54,20 +54,6 @@ function OverlayApp(): React.ReactElement {
       else if (action === "delete-selected") canvasRef.current?.deleteSelected();
     });
 
-    const unsubMouseGesture = window.desktopAPI.overlay.onMouseGesture((payload) => {
-      if (payload.type === "pan-start") {
-        canvasRef.current?.startPan(payload.x, payload.y);
-      } else if (payload.type === "pan-move") {
-        canvasRef.current?.movePan(payload.x, payload.y);
-      } else if (payload.type === "marquee-start") {
-        canvasRef.current?.startMarquee(payload.x, payload.y);
-      } else if (payload.type === "marquee-move") {
-        canvasRef.current?.moveMarquee(payload.x, payload.y);
-      } else if (payload.type === "gesture-end") {
-        canvasRef.current?.finishGesture();
-      }
-    });
-
     const unsubPlace = window.desktopAPI.overlay.onPlaceObjectRequested((obj) => {
       canvasRef.current?.placeImage(obj.dataUrl, obj.name, obj.width, obj.height);
     });
@@ -80,7 +66,6 @@ function OverlayApp(): React.ReactElement {
       unsubState();
       unsubTool();
       unsubAction();
-      unsubMouseGesture();
       unsubPlace();
       unsubClear();
     };
@@ -112,6 +97,9 @@ function OverlayApp(): React.ReactElement {
         },
         triggerUploadImage: () => {
           void window.desktopAPI?.overlay.triggerUploadImage();
+        },
+        onDesktopCursor: () => {
+          void window.desktopAPI?.overlay.setClickThrough(true);
         },
         onEscape: () => {
           // Exit drawing mode cleanly into click-through; clicking X on the floating tab closes/quits.

@@ -1,7 +1,7 @@
 # BUG-20261220-006 — Desktop Cursor lacked pan and marquee gestures
 
 - **Type:** Bug
-- **Status:** implemented; verified packaged startup
+- **Status:** reverted; separate cursor and selection controls restored
 - **Severity:** medium
 - **Date reported:** 2026-12-20
 - **Last updated:** 2026-12-20
@@ -47,7 +47,7 @@ Electron click-through forwards normal desktop input outside the Electron render
 - [x] Overlay typecheck passed
 - [x] `pnpm build`: 9/9 passed
 - [x] Packaged Windows startup check
-- [ ] Direct pan/marquee mouse gesture visual check
+- [ ] Direct pan/marquee mouse gesture visual check; intentionally reverted per follow-up request
 
 ## Regression risk
 

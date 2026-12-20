@@ -97,8 +97,7 @@ export function ScreenAnnotationPage(): React.ReactElement {
               onClick={() =>
                 void runOverlayAction(async () => {
                   const next = await window.desktopAPI!.overlay.activate(selectedDisplayId);
-                  await window.desktopAPI!.overlay.setClickThrough(false);
-                  setOverlayState("drawing");
+                  setOverlayState(next);
                 })
               }
               className="flex h-9 items-center gap-2 rounded-md px-3 text-[12px] font-medium"

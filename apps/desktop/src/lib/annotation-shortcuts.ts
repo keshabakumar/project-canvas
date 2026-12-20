@@ -9,9 +9,9 @@ export const ANNOTATION_TOOL_KEYMAP: Record<
   string,
   { tool: OverlayTool; borderRadius?: number }
 > = {
-  v: { tool: "select" },
-  m: { tool: "marquee" },
+  m: { tool: "select" },
   c: { tool: "circle-select" },
+  q: { tool: "marquee" },
   h: { tool: "pan" },
   b: { tool: "pen" },
   p: { tool: "pen" },
@@ -36,6 +36,7 @@ export interface AnnotationShortcutCallbacks {
   togglePopover: (popover: Exclude<ToolbarPopover, "none">) => void;
   triggerUploadImage: () => void;
   onEscape: () => void;
+  onDesktopCursor: () => void;
 }
 
 export function isTypingTarget(target: EventTarget | null): boolean {
@@ -59,6 +60,12 @@ export function handleAnnotationKeyDown(
   if (isTypingTarget(e.target)) return false;
 
   const key = e.key.toLowerCase();
+
+  if (key === "v") {
+    e.preventDefault();
+    cb.onDesktopCursor();
+    return true;
+  }
 
   if (e.key === "Escape") {
     e.preventDefault();

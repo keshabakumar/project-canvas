@@ -80,7 +80,7 @@ function createMainWindow(): BrowserWindow {
       // Keep the floating annotation tab alive in click-through mode even if
       // annotation wasn't turned on; closing the annotation tab afterwards quits the app.
       if (overlayManager.getState() === "inactive") {
-        overlayManager.activateClickThrough();
+        overlayManager.activate();
       }
     }
   });
@@ -120,7 +120,7 @@ function registerShortcuts(manager: OverlayManager): void {
   globalShortcut.register("CommandOrControl+Shift+A", () => {
     const current = manager.getState();
     if (current === "inactive") {
-      manager.activateClickThrough();
+      manager.activate();
     } else {
       manager.deactivate();
     }
@@ -129,7 +129,7 @@ function registerShortcuts(manager: OverlayManager): void {
   globalShortcut.register("CommandOrControl+Shift+F", () => {
     const current = manager.getState();
     if (current === "inactive") {
-      manager.activateClickThrough();
+      manager.activate();
       manager.setFrozen(true);
     } else if (current === "frozen") {
       manager.setFrozen(false);

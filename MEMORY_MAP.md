@@ -4,16 +4,16 @@
 > Update this file before ending any turn with work completed.
 > A new session should resume from **Current resume point** unless the user supplies a new instruction.
 
-Last updated: 2026-12-20 22:13
+Last updated: 2026-12-20 22:26
 Repo: `C:\Users\kesha\Desktop\White board + pen`
 Latest commit: `0b29063 feat: add desktop cursor pan and marquee gestures`
 Worktree: audit memory update pending; `UPD-20261220-010` and combined-cursor code are committed locally.
 
 ## Current resume point
 
-- **Status:** Added Windows Desktop Cursor gestures: normal left-click passes through, left-hold-drag pans the canvas, and double-left-hold-drag creates a rectangular marquee (`BUG-20261220-006`). Tests/build/package pass; direct gesture visual confirmation remains.
+- **Status:** Reverted cursor gestures and restored separate Desktop Cursor, Move, Box, Circle, and Hand controls (`UPD-20261220-012`). Shortcuts: V Desktop cursor, M Move, Q Box, C Circle, H Hand.
 - **Last request:** Fix the cursor mode so Windows controls are clickable without a separate enable option.
-- **Next action:** Visually verify pan/marquee release behavior in the portable EXE, then close or keep `BUG-20261220-006` as verified.
+- **Next action:** Package the separate-control build, commit/push, and verify the toolbar in the EXE.
 - **Blockers:** None.
 
 ## Active tasks

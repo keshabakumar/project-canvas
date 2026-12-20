@@ -14,16 +14,12 @@ import {
   type ToolbarPopoverSize,
 } from "@project-canvas/shared-types";
 import { createOverlayAdapter, type OverlayAdapter } from "../platform/overlay-adapter";
-import {
-  WindowsMouseGestureDetector,
-  type WindowsMouseGestureEvent,
-} from "./windows-mouse-gesture";
 
 const TOOLBAR_THICKNESS = 44;
 // Sized generously so the compact pill (all categorized tools + Zoom + Objects +
 // Upload + FG/BG swatches + Undo/Redo + Dashboard + Whiteboard + Exit) never clips.
-const TOOLBAR_LENGTH_SINGLE = 548;
-const TOOLBAR_LENGTH_MULTI = 578;
+const TOOLBAR_LENGTH_SINGLE = 584;
+const TOOLBAR_LENGTH_MULTI = 614;
 const TOOLBAR_EDGE_MARGIN = 14;
 
 export interface WindowTarget {
@@ -54,12 +50,6 @@ export class OverlayManager {
   };
   private escapeHandler: (() => void) | null = null;
   private readonly adapter: OverlayAdapter;
-  private readonly mouseGestureDetector: WindowsMouseGestureDetector;
-  private gestureActive = false;
-  private gestureType: "pan" | "marquee" | null = null;
-  private gestureStartX = 0;
-  private gestureStartY = 0;
-  private pendingMarquee = false;
   private readonly listeners = new Set<(state: OverlayState) => void>();
 
   constructor(
@@ -68,9 +58,6 @@ export class OverlayManager {
     private readonly getToolbarTarget: () => WindowTarget,
   ) {
     this.adapter = createOverlayAdapter();
-    this.mouseGestureDetector = new WindowsMouseGestureDetector((event) => {
-      this.handleMouseGestureEvent(event);
-    });
   }
 
   getState(): OverlayState {
@@ -132,60 +119,6 @@ export class OverlayManager {
     }
   }
 
-  private syncMouseGestureState(next: OverlayState): void {
-    if (next === "click-through") {
-      this.mouseGestureDetector.start();
-    } else if (next === "inactive" || !this.gestureActive) {
-      this.mouseGestureDetector.stop();
-    }
-  }
-
-  private getOverlayLocalPoint(x: number, y: number): { x: number; y: number } {
-    const bounds = this.overlayWindow?.getBounds();
-    return {
-      x: x - (bounds?.x ?? 0),
-      y: y - (bounds?.y ?? 0),
-    };
-  }
-
-  private sendMouseGesture(type: "pan-start" | "pan-move" | "marquee-start" | "marquee-move" | "gesture-end", x: number, y: number): void {
-    if (!this.overlayWindow || this.overlayWindow.isDestroyed()) return;
-    const point = this.getOverlayLocalPoint(x, y);
-    this.overlayWindow.webContents.send(IPC_CHANNELS.overlayMouseGesture, { type, x: point.x, y: point.y });
-  }
-
-  private handleMouseGestureEvent(event: WindowsMouseGestureEvent): void {
-    if (event.type === "down") {
-      this.gestureStartX = event.x;
-      this.gestureStartY = event.y;
-      this.pendingMarquee = event.double;
-      return;
-    }
-
-    if (event.type === "up") {
-      if (this.gestureActive) {
-        this.sendMouseGesture("gesture-end", event.x, event.y);
-        this.gestureActive = false;
-        this.gestureType = null;
-        this.setClickThrough(true);
-      }
-      this.pendingMarquee = false;
-      return;
-    }
-
-    if (!this.gestureActive) {
-      const distance = Math.hypot(event.x - this.gestureStartX, event.y - this.gestureStartY);
-      if (distance < 8) return;
-      this.gestureType = this.pendingMarquee ? "marquee" : "pan";
-      this.gestureActive = true;
-      this.sendMouseGesture(this.gestureType === "marquee" ? "marquee-start" : "pan-start", this.gestureStartX, this.gestureStartY);
-      this.setClickThrough(false);
-      return;
-    }
-
-    this.sendMouseGesture(this.gestureType === "marquee" ? "marquee-move" : "pan-move", event.x, event.y);
-  }
-
   private emitState(next: OverlayState): void {
     this.state = next;
     this.syncEscapeShortcut(next);
@@ -197,7 +130,6 @@ export class OverlayManager {
         win.webContents.send(IPC_CHANNELS.overlayStateChanged, next);
       }
     }
-    this.syncMouseGestureState(next);
   }
 
   private emitActiveDisplay(displayId: number): void {
