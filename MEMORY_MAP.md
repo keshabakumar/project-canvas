@@ -6,14 +6,14 @@
 
 Last updated: 2026-12-20 21:29
 Repo: `C:\Users\kesha\Desktop\White board + pen`
-Latest commit: `2488e70 fix: combine annotation cursor controls` (implementation)
+Latest commit: `32d5bcf feat: add PDF text and text highlighting` (implementation)
 Worktree: audit memory update pending; `UPD-20261220-010` and combined-cursor code are committed locally.
 
 ## Current resume point
 
 - **Status:** Implemented PDF text placement, normal/text highlights, and removed the desktop cursor ON/OFF toggle (`UPD-20261220-011`). Full tests/typecheck/build pass, portable EXE starts, and both EXE artifacts are rebuilt; commit/push remain.
 - **Last request:** Keep desktop cursor always on, add PDF text, and add normal plus text-only highlighting.
-- **Next action:** Commit `UPD-20261220-011`, push `main`, then confirm remote synchronization.
+- **Next action:** None blocking. Commit/push the final memory status if this turn remains dirty, then confirm remote synchronization.
 - **Blockers:** None.
 
 ## Active tasks
