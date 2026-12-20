@@ -7,6 +7,7 @@ import {
   ArrowUpToLine,
   BoxSelect,
   Brush,
+  Cable,
   ChevronDown,
   Circle,
   CircleDashed,
@@ -46,6 +47,7 @@ import {
 import { getToolCursor, recognizeShapeFromStroke } from "@project-canvas/drawing-core";
 import {
   BOARD_COLOR_PRESETS,
+  CABLE_DEFS,
   FILL_PALETTE,
   STROKE_PALETTE,
   WIDTH_OPTIONS,
@@ -55,6 +57,7 @@ import {
   elementsInEllipse,
   elementsInMarquee,
   exportSceneToSvg,
+  getCableDef,
   getElementBounds,
   getElementCenter,
   getHandlePositions,
@@ -65,9 +68,13 @@ import {
   hitTestRotationHandle,
   isDarkHexColor,
   moveElement,
+  nextDeviceLabel,
+  nextInterfaceLabel,
   resizeElementFromHandle,
   rotatePointAround,
+  syncConnectedCables,
   type Bounds,
+  type CableType,
   type CanvasElement,
   type CanvasPoint,
   type CanvasScene,
@@ -77,15 +84,17 @@ import {
 } from "./engine";
 import {
   BUILT_IN_OBJECTS,
+  CABLE_LIBRARY_ITEMS,
   createObjectItem,
   loadStoredObjects,
   saveStoredObjects,
   type ObjectCategory,
   type ObjectLibraryItem,
 } from "./object-library";
+import { WhiteboardMinimap } from "./minimap";
 
-export { getElementBounds, getElementCenter };
-export type { CanvasElement, CanvasScene, CanvasTool, GridStyle, ObjectLibraryItem };
+export { getCableDef, getElementBounds, getElementCenter };
+export type { CableType, CanvasElement, CanvasScene, CanvasTool, GridStyle, ObjectLibraryItem };
 
 export type SyncedAnnotationTool =
   | "pen"
@@ -149,6 +158,7 @@ export interface WhiteboardSceneData {
 
 export interface WhiteboardCanvasProps {
   pageKey: string;
+  pageLabel?: string;
   theme: "dark" | "light";
   initialData?: WhiteboardSceneData;
   onSceneChange?: (scene: WhiteboardSceneData) => void;
@@ -180,6 +190,7 @@ const TOOL_GROUPS: ToolDef[][] = [
   [
     { id: "line", label: "Line", shortLabel: "Line", shortcut: "L", icon: Minus },
     { id: "arrow", label: "Arrow", shortLabel: "Arrow", shortcut: "A", icon: MoveUpRight },
+    { id: "cable", label: "Network Cable / Wireless Link", shortLabel: "Cable", shortcut: "W", icon: Cable },
     { id: "rect", label: "Rectangle (adjustable corner radius)", shortLabel: "Rect", shortcut: "R", icon: Square },
     { id: "ellipse", label: "Circle / Ellipse", shortLabel: "Circle", shortcut: "O", icon: Circle },
   ],
@@ -205,6 +216,7 @@ const VALID_TYPES = new Set([
   "marker",
   "line",
   "arrow",
+  "cable",
   "rect",
   "round-rect",
   "ellipse",
@@ -223,10 +235,66 @@ function parseInitialElements(initialData?: WhiteboardSceneData): CanvasElement[
   });
 }
 
+function drawInterfaceBadge(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  isDarkBg: boolean,
+): void {
+  ctx.save();
+  ctx.font = "600 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+  const w = Math.ceil(ctx.measureText(text).width) + 8;
+  const h = 15;
+  ctx.fillStyle = isDarkBg ? "rgba(15, 23, 42, 0.9)" : "rgba(255, 255, 255, 0.94)";
+  ctx.strokeStyle = isDarkBg ? "rgba(148, 163, 184, 0.45)" : "rgba(51, 65, 85, 0.35)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(x - w / 2, y - h / 2, w, h, 3);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = isDarkBg ? "#e2e8f0" : "#0f172a";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, x, y + 0.5);
+  ctx.restore();
+}
+
+function drawCableInterfaceBadges(
+  ctx: CanvasRenderingContext2D,
+  el: CanvasElement,
+  isDarkBg: boolean,
+): void {
+  if (el.visible === false || el.type !== "cable") return;
+  const x2 = el.x + el.width;
+  const y2 = el.y + el.height;
+  const len = Math.hypot(x2 - el.x, y2 - el.y);
+  if (len <= 48) return;
+  const ux = (x2 - el.x) / len;
+  const uy = (y2 - el.y) / len;
+  const offsetDist = len > 160 ? Math.min(78, Math.max(66, len * 0.24)) : Math.max(24, len * 0.28);
+  ctx.save();
+  if (el.rotation || el.flipX || el.flipY) {
+    const center = getElementCenter(el);
+    ctx.translate(center.x, center.y);
+    if (el.rotation) ctx.rotate((el.rotation * Math.PI) / 180);
+    if (el.flipX || el.flipY) ctx.scale(el.flipX ? -1 : 1, el.flipY ? -1 : 1);
+    ctx.translate(-center.x, -center.y);
+  }
+  if (el.srcInterface) {
+    drawInterfaceBadge(ctx, el.srcInterface, el.x + ux * offsetDist, el.y + uy * offsetDist - 12, isDarkBg);
+  }
+  if (el.dstInterface) {
+    drawInterfaceBadge(ctx, el.dstInterface, x2 - ux * offsetDist, y2 - uy * offsetDist - 12, isDarkBg);
+  }
+  ctx.restore();
+}
+
 function drawElement(
   ctx: CanvasRenderingContext2D,
   el: CanvasElement,
   imageCache: Map<string, HTMLImageElement>,
+  isDarkBg = true,
 ): void {
   if (el.visible === false) return;
 
@@ -344,6 +412,53 @@ function drawElement(
     el.text.split("\n").forEach((line, idx) => {
       ctx.fillText(line, el.x, el.y + idx * 24);
     });
+  } else if (el.type === "cable") {
+    const def = getCableDef(el.cableType);
+    const x2 = el.x + el.width;
+    const y2 = el.y + el.height;
+    const cableColor = isDarkBg ? def.colorDark : def.colorLight;
+    ctx.strokeStyle = el.stroke && el.stroke !== "transparent" && el.stroke !== "#f1f3f5" && el.stroke !== "#111827"
+      ? el.stroke
+      : cableColor;
+    ctx.lineWidth = el.strokeWidth || def.width;
+    ctx.setLineDash(def.dash);
+    ctx.beginPath();
+    if (def.style === "serial") {
+      ctx.setLineDash([]);
+      const mx = (el.x + x2) / 2;
+      const my = (el.y + y2) / 2;
+      const angle = Math.atan2(y2 - el.y, x2 - el.x);
+      const ux = Math.cos(angle);
+      const uy = Math.sin(angle);
+      const px = -uy;
+      const py = ux;
+      ctx.moveTo(el.x, el.y);
+      ctx.lineTo(mx - ux * 11, my - uy * 11);
+      ctx.lineTo(mx + px * 8, my + py * 8);
+      ctx.lineTo(mx - px * 8, my - py * 8);
+      ctx.lineTo(mx + ux * 11, my + uy * 11);
+      ctx.lineTo(x2, y2);
+    } else if (def.style === "wireless") {
+      const mx = (el.x + x2) / 2;
+      const my = (el.y + y2) / 2;
+      const dist = Math.hypot(x2 - el.x, y2 - el.y);
+      const angle = Math.atan2(y2 - el.y, x2 - el.x);
+      const bend = Math.min(28, dist * 0.16);
+      ctx.moveTo(el.x, el.y);
+      ctx.quadraticCurveTo(mx - Math.sin(angle) * bend, my + Math.cos(angle) * bend, x2, y2);
+    } else {
+      ctx.moveTo(el.x, el.y);
+      ctx.lineTo(x2, y2);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Link endpoint dots
+    ctx.fillStyle = ctx.strokeStyle;
+    ctx.beginPath();
+    ctx.arc(el.x, el.y, 3.2, 0, Math.PI * 2);
+    ctx.arc(x2, y2, 3.2, 0, Math.PI * 2);
+    ctx.fill();
   } else if (el.type === "image" && el.imageDataUrl) {
     const b = getElementBounds(el);
     const cached = imageCache.get(el.imageDataUrl);
@@ -353,6 +468,22 @@ function drawElement(
       ctx.strokeStyle = "#3b82f6";
       ctx.strokeRect(b.x, b.y, b.width, b.height);
     }
+    if (el.showLabel && el.name) {
+      ctx.save();
+      ctx.font = "600 11px Inter, -apple-system, sans-serif";
+      const tw = Math.ceil(ctx.measureText(el.name).width) + 10;
+      const lx = b.x + b.width / 2;
+      const ly = b.y + b.height + 16;
+      ctx.fillStyle = isDarkBg ? "rgba(15, 23, 42, 0.86)" : "rgba(255, 255, 255, 0.92)";
+      ctx.beginPath();
+      ctx.roundRect(lx - tw / 2, ly - 8, tw, 16, 4);
+      ctx.fill();
+      ctx.fillStyle = isDarkBg ? "#f1f5f9" : "#0f172a";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(el.name, lx, ly + 0.5);
+      ctx.restore();
+    }
   }
 
   ctx.restore();
@@ -360,6 +491,7 @@ function drawElement(
 
 export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
   pageKey,
+  pageLabel,
   theme,
   initialData,
   onSceneChange,
@@ -412,7 +544,8 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
       ? "rgba(255,255,255,0.09)"
       : "rgba(15,23,42,0.1)";
   const [objectsOpen, setObjectsOpen] = useState<boolean>(false);
-  const [objectCategory, setObjectCategory] = useState<"all" | ObjectCategory>("all");
+  const [objectCategory, setObjectCategory] = useState<"all" | ObjectCategory | "cables">("all");
+  const [activeCableType, setActiveCableType] = useState<CableType>("straight");
   const [storedObjects, setStoredObjects] = useState<ObjectLibraryItem[]>(() =>
     loadStoredObjects(),
   );
@@ -459,6 +592,10 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
   const [offset, setOffset] = useState<CanvasPoint>({
     x: initialData?.offsetX ?? 0,
     y: initialData?.offsetY ?? 0,
+  });
+  const [viewportSize, setViewportSize] = useState<{ width: number; height: number }>({
+    width: 0,
+    height: 0,
   });
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -791,11 +928,21 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     ctx.translate(offset.x, offset.y);
     ctx.scale(zoom, zoom);
 
+    const darkCanvas = isBoardTransparent ? theme === "dark" : isDarkHexColor(canvasBg);
     for (const el of elements) {
-      drawElement(ctx, el, imageCacheRef.current);
+      if (el.type === "cable") drawElement(ctx, el, imageCacheRef.current, darkCanvas);
+    }
+    for (const el of elements) {
+      if (el.type !== "cable") drawElement(ctx, el, imageCacheRef.current, darkCanvas);
+    }
+    for (const el of elements) {
+      if (el.type === "cable") drawCableInterfaceBadges(ctx, el, darkCanvas);
     }
     if (activeElementRef.current) {
-      drawElement(ctx, activeElementRef.current, imageCacheRef.current);
+      drawElement(ctx, activeElementRef.current, imageCacheRef.current, darkCanvas);
+      if (activeElementRef.current.type === "cable") {
+        drawCableInterfaceBadges(ctx, activeElementRef.current, darkCanvas);
+      }
     }
 
     // Selection outlines + 8 resize handles + rotation handle
@@ -976,6 +1123,13 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
       const dpr = window.devicePixelRatio || 1;
       canvas.width = Math.max(1, Math.round(rect.width * dpr));
       canvas.height = Math.max(1, Math.round(rect.height * dpr));
+      const nextWidth = Math.round(rect.width);
+      const nextHeight = Math.round(rect.height);
+      setViewportSize((prev) =>
+        prev.width === nextWidth && prev.height === nextHeight
+          ? prev
+          : { width: nextWidth, height: nextHeight },
+      );
       redraw();
     };
     resize();
@@ -1046,30 +1200,37 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
   };
 
   const placeImageOnCanvas = useCallback(
-    (name: string, dataUrl: string) => {
+    (name: string, dataUrl: string, withLabel = false) => {
       const img = new Image();
       img.onload = () => {
         imageCacheRef.current.set(dataUrl, img);
-        const maxW = 240;
+        const maxW = withLabel ? 84 : 240;
         const ratio = img.naturalWidth > 0 ? img.naturalHeight / img.naturalWidth : 1;
         const w = Math.min(maxW, Math.max(64, img.naturalWidth || 120));
         const h = Math.max(48, Math.round(w * ratio));
         const id = createElementId();
-        const el: CanvasElement = {
-          id,
-          name,
-          type: "image",
-          x: Math.round((160 - offset.x) / zoom),
-          y: Math.round((100 - offset.y) / zoom),
-          width: w,
-          height: h,
-          stroke: "#3b82f6",
-          fill: "transparent",
-          strokeWidth: 1,
-          opacity: 1,
-          imageDataUrl: dataUrl,
-        };
-        commitElements((prev) => [...prev, el]);
+        commitElements((prev) => {
+          const finalName = withLabel ? nextDeviceLabel(prev, name) : name;
+          const sameCount = prev.filter((e) => e.type === "image").length;
+          const staggerX = (sameCount % 6) * 28;
+          const staggerY = Math.floor((sameCount % 18) / 6) * 24;
+          const el: CanvasElement = {
+            id,
+            name: finalName,
+            type: "image",
+            x: Math.round((160 + staggerX - offset.x) / zoom),
+            y: Math.round((100 + staggerY - offset.y) / zoom),
+            width: w,
+            height: h,
+            stroke: "#3b82f6",
+            fill: "transparent",
+            strokeWidth: 1,
+            opacity: 1,
+            imageDataUrl: dataUrl,
+            showLabel: withLabel,
+          };
+          return [...prev, el];
+        });
         setSelectedIds([id]);
         setTool("select");
       };
@@ -1179,7 +1340,9 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
       if (selectedIds.length === 0) return;
       const set = new Set(selectedIds);
       commitElements((prev) =>
-        prev.map((el) => (set.has(el.id) && !el.locked ? moveElement(el, dx, dy) : el)),
+        syncConnectedCables(
+          prev.map((el) => (set.has(el.id) && !el.locked ? moveElement(el, dx, dy) : el)),
+        ),
       );
     },
     [commitElements, selectedIds],
@@ -1315,6 +1478,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
         e: "eraser",
         l: "line",
         a: "arrow",
+        w: "cable",
         r: "rect",
         u: "round-rect",
         o: "ellipse",
@@ -1504,7 +1668,64 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     holdAnchorRef.current = pt;
     clearHoldTimer();
     const isMarker = tool === "marker";
+    const isCable = tool === "cable";
     const drawType = tool as CanvasElement["type"];
+
+    const findNearestDevice = (target: CanvasPoint, excludeId?: string): CanvasElement | undefined => {
+      let best: CanvasElement | undefined;
+      let bestDist = 52;
+      for (let i = elements.length - 1; i >= 0; i -= 1) {
+        const el = elements[i]!;
+        if (el.type !== "image" || el.visible === false || el.id === excludeId) continue;
+        const b = getElementBounds(el);
+        const inside =
+          target.x >= b.x - 12 &&
+          target.x <= b.x + b.width + 12 &&
+          target.y >= b.y - 12 &&
+          target.y <= b.y + b.height + 12;
+        if (inside) return el;
+        const c = getElementCenter(el);
+        const d = Math.hypot(c.x - target.x, c.y - target.y);
+        if (d < bestDist + Math.max(b.width, b.height) / 2) {
+          bestDist = d - Math.max(b.width, b.height) / 2;
+          best = el;
+        }
+      }
+      return best;
+    };
+
+    if (isCable) {
+      const def = getCableDef(activeCableType);
+      const srcDev = findNearestDevice(pt);
+      const startPt = srcDev ? getElementCenter(srcDev) : pt;
+      const srcPort = nextInterfaceLabel(elements, srcDev?.id, srcDev?.name, activeCableType, false);
+      activeElementRef.current = {
+        id: createElementId(),
+        name: `${def.shortLabel} (${srcPort})`,
+        type: "cable",
+        cableType: activeCableType,
+        srcDeviceId: srcDev?.id,
+        srcInterface: srcPort,
+        dstInterface: nextInterfaceLabel(elements, undefined, undefined, activeCableType, true),
+        x: startPt.x,
+        y: startPt.y,
+        width: 0,
+        height: 0,
+        stroke: isBoardTransparent
+          ? theme === "dark"
+            ? def.colorDark
+            : def.colorLight
+          : isDarkHexColor(canvasBg)
+            ? def.colorDark
+            : def.colorLight,
+        fill: "transparent",
+        strokeWidth: def.width,
+        opacity: 1,
+      };
+      redraw();
+      return;
+    }
+
     activeElementRef.current = {
       id: createElementId(),
       name: defaultLayerLabel(drawType, elements.length + 1),
@@ -1574,7 +1795,9 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
       const dy = pt.y - y;
       const selSet = new Set(selectedIds);
       setElements(
-        snapshot.map((el) => (selSet.has(el.id) && !el.locked ? moveElement(el, dx, dy) : el)),
+        syncConnectedCables(
+          snapshot.map((el) => (selSet.has(el.id) && !el.locked ? moveElement(el, dx, dy) : el)),
+        ),
       );
       return;
     }
@@ -1771,7 +1994,44 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
     const finished = activeElementRef.current;
     activeElementRef.current = null;
     if (finished) {
-      commitElements((prev) => [...prev, finished]);
+      if (finished.type === "cable") {
+        const endPt = { x: finished.x + finished.width, y: finished.y + finished.height };
+        let dstDev: CanvasElement | undefined;
+        for (let i = elements.length - 1; i >= 0; i -= 1) {
+          const el = elements[i]!;
+          if (el.type !== "image" || el.visible === false || el.id === finished.srcDeviceId) continue;
+          const b = getElementBounds(el);
+          if (
+            endPt.x >= b.x - 16 &&
+            endPt.x <= b.x + b.width + 16 &&
+            endPt.y >= b.y - 16 &&
+            endPt.y <= b.y + b.height + 16
+          ) {
+            dstDev = el;
+            break;
+          }
+        }
+        const finalEnd = dstDev ? getElementCenter(dstDev) : endPt;
+        const cType = finished.cableType ?? "straight";
+        const srcPort = finished.srcInterface ?? nextInterfaceLabel(elements, finished.srcDeviceId, undefined, cType, false);
+        const dstPort = nextInterfaceLabel(elements, dstDev?.id, dstDev?.name, cType, true);
+        const def = getCableDef(cType);
+        const completed: CanvasElement = {
+          ...finished,
+          width: finalEnd.x - finished.x,
+          height: finalEnd.y - finished.y,
+          dstDeviceId: dstDev?.id,
+          srcInterface: srcPort,
+          dstInterface: dstPort,
+          name: `${def.shortLabel} (${srcPort} ↔ ${dstPort})`,
+        };
+        if (Math.hypot(completed.width, completed.height) >= 12) {
+          commitElements((prev) => [...prev, completed]);
+          setSelectedIds([completed.id]);
+        }
+      } else {
+        commitElements((prev) => [...prev, finished]);
+      }
     }
   };
 
@@ -2797,15 +3057,16 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
 
               {/* Category filter tabs */}
               <div
-                className="flex shrink-0 items-center gap-1 border-b px-2 py-1.5"
+                className="flex shrink-0 flex-wrap items-center gap-1 border-b px-2 py-1.5"
                 style={{ borderColor: "var(--border-subtle)" }}
               >
                 {(
                   [
                     { id: "all", label: "All" },
-                    { id: "network", label: "Network" },
-                    { id: "security", label: "Security" },
-                    { id: "devices", label: "Devices" },
+                    { id: "network", label: "Net" },
+                    { id: "security", label: "Sec" },
+                    { id: "devices", label: "Dev" },
+                    { id: "cables", label: "Cables" },
                     { id: "general", label: "Misc" },
                   ] as const
                 ).map((cat) => {
@@ -2876,6 +3137,51 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                   </div>
                 ) : null}
 
+                {objectCategory === "all" || objectCategory === "cables" ? (
+                  <div className="mb-2.5">
+                    <div className="mb-1.5 text-[10px] font-medium uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
+                      Cables &amp; Wireless
+                    </div>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {CABLE_LIBRARY_ITEMS.map((item) => {
+                        const active = tool === "cable" && activeCableType === item.cableType;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            title={`${item.name} — drag between devices`}
+                            onClick={() => {
+                              setActiveCableType(item.cableType);
+                              setTool("cable");
+                              setObjectsOpen(false);
+                              setObjectNotice(`${item.name} — drag between devices`);
+                              window.setTimeout(() => setObjectNotice(null), 2400);
+                            }}
+                            className="flex h-14 w-full flex-col items-center justify-center gap-0.5 rounded-md border p-1 transition-colors hover:border-[#3b82f6]"
+                            style={{
+                              backgroundColor: active ? "var(--accent-soft)" : "var(--bg-surface)",
+                              borderColor: active ? "var(--accent)" : "var(--border-subtle)",
+                            }}
+                          >
+                            <img
+                              src={item.dataUrl}
+                              alt={item.name}
+                              className="h-7 w-7 object-contain"
+                            />
+                            <span
+                              className="w-full truncate text-center text-[8.5px] leading-none"
+                              style={{ color: active ? "var(--accent-text)" : "var(--text-muted)" }}
+                            >
+                              {item.shortName}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : null}
+
+                {objectCategory !== "cables" ? (
                 <div>
                   <div className="mb-1.5 text-[10px] font-medium uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>
                     Starter PNGs
@@ -2887,8 +3193,8 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                       <button
                         key={item.id}
                         type="button"
-                        title={`Place ${item.name}`}
-                        onClick={() => placeImageOnCanvas(item.name, item.dataUrl)}
+                        title={`Place ${item.name} (auto-numbered)`}
+                        onClick={() => placeImageOnCanvas(item.name, item.dataUrl, true)}
                         className="flex h-14 w-full flex-col items-center justify-center gap-0.5 rounded-md border p-1 transition-colors hover:border-[#3b82f6]"
                         style={{
                           backgroundColor: "var(--bg-surface)",
@@ -2910,6 +3216,7 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                     ))}
                   </div>
                 </div>
+                ) : null}
               </div>
             </div>
           ) : null}
@@ -3021,12 +3328,26 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
             </div>
           ) : null}
 
+          <WhiteboardMinimap
+            key={pageKey}
+            elements={elements}
+            viewportWidth={viewportSize.width}
+            viewportHeight={viewportSize.height}
+            zoom={zoom}
+            offset={offset}
+            theme={theme}
+            boardColor={canvasBg}
+            isBoardTransparent={isBoardTransparent}
+            pageLabel={pageLabel}
+            onNavigate={setOffset}
+          />
+
           {/* On-demand floating Properties / Layers panel (no fixed right sidebar) */}
           {openPanel ? (
             <div
               role="dialog"
               aria-label={openPanel === "layers" ? "Layers panel" : "Properties panel"}
-              className="absolute top-3 right-3 flex max-h-[calc(100%-24px)] w-60 flex-col overflow-hidden rounded-xl border"
+              className="absolute top-3 right-3 flex max-h-[calc(100%-188px)] w-60 flex-col overflow-hidden rounded-xl border"
               style={{
                 backgroundColor: "var(--bg-sidebar)",
                 borderColor: "var(--border-strong)",
@@ -3167,6 +3488,109 @@ export const WhiteboardCanvas = React.memo(function WhiteboardCanvas({
                     })}
                   </div>
                 </div>
+
+                {selectedElement && selectedElement.type === "image" ? (
+                  <div className="flex flex-col gap-1.5 border-t pt-4" style={{ borderColor: "var(--border-subtle)" }}>
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-medium" style={{ color: "var(--text-muted)" }}>
+                        Device label
+                      </span>
+                      <label className="flex items-center gap-1 text-[10px]" style={{ color: "var(--text-secondary)" }}>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(selectedElement.showLabel)}
+                          onChange={(e) =>
+                            updateElementById(selectedElement.id, { showLabel: e.target.checked })
+                          }
+                        />
+                        Show
+                      </label>
+                    </div>
+                    <input
+                      type="text"
+                      value={selectedElement.name ?? ""}
+                      onChange={(e) =>
+                        updateElementById(selectedElement.id, { name: e.target.value })
+                      }
+                      placeholder="e.g. Router 1"
+                      className="h-7 w-full rounded border px-2 text-[11px] outline-none"
+                      style={{
+                        backgroundColor: "var(--bg-surface)",
+                        borderColor: "var(--border-subtle)",
+                        color: "var(--text-primary)",
+                      }}
+                    />
+                  </div>
+                ) : null}
+
+                {selectedElement && selectedElement.type === "cable" ? (
+                  <div className="flex flex-col gap-2 border-t pt-4" style={{ borderColor: "var(--border-subtle)" }}>
+                    <div className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
+                      Cable / Link
+                    </div>
+                    <select
+                      aria-label="Cable type"
+                      value={selectedElement.cableType ?? "straight"}
+                      onChange={(e) => {
+                        const nextType = e.target.value as CableType;
+                        const def = getCableDef(nextType);
+                        updateElementById(selectedElement.id, {
+                          cableType: nextType,
+                          stroke: isDarkHexColor(canvasBg) ? def.colorDark : def.colorLight,
+                          strokeWidth: def.width,
+                        });
+                      }}
+                      className="h-7 w-full rounded border px-2 text-[11px] outline-none"
+                      style={{
+                        backgroundColor: "var(--bg-surface)",
+                        borderColor: "var(--border-subtle)",
+                        color: "var(--text-primary)",
+                      }}
+                    >
+                      {CABLE_DEFS.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.label}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <label className="flex flex-col gap-0.5 text-[10px]" style={{ color: "var(--text-muted)" }}>
+                        <span>From port</span>
+                        <input
+                          type="text"
+                          value={selectedElement.srcInterface ?? ""}
+                          onChange={(e) =>
+                            updateElementById(selectedElement.id, { srcInterface: e.target.value })
+                          }
+                          placeholder="Gi0/0"
+                          className="h-7 w-full rounded border px-1.5 font-mono text-[11px] outline-none"
+                          style={{
+                            backgroundColor: "var(--bg-surface)",
+                            borderColor: "var(--border-subtle)",
+                            color: "var(--text-primary)",
+                          }}
+                        />
+                      </label>
+                      <label className="flex flex-col gap-0.5 text-[10px]" style={{ color: "var(--text-muted)" }}>
+                        <span>To port</span>
+                        <input
+                          type="text"
+                          value={selectedElement.dstInterface ?? ""}
+                          onChange={(e) =>
+                            updateElementById(selectedElement.id, { dstInterface: e.target.value })
+                          }
+                          placeholder="Fa0/1"
+                          className="h-7 w-full rounded border px-1.5 font-mono text-[11px] outline-none"
+                          style={{
+                            backgroundColor: "var(--bg-surface)",
+                            borderColor: "var(--border-subtle)",
+                            color: "var(--text-primary)",
+                          }}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                ) : null}
 
                 <div>
                   <div className="mb-2 flex items-center justify-between text-[11px]">

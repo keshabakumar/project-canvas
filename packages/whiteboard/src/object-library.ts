@@ -1,4 +1,14 @@
+import type { CableType } from "./engine";
+
 export type ObjectCategory = "network" | "security" | "devices" | "general";
+
+export interface CableLibraryItem {
+  id: string;
+  cableType: CableType;
+  name: string;
+  shortName: string;
+  dataUrl: string;
+}
 
 export interface ObjectLibraryItem {
   id: string;
@@ -18,6 +28,81 @@ function svgDataUrl(svgBody: string, viewBox = "0 0 64 64"): string {
 function badge(text: string, x: number, y: number, w: number, bg: string, fg = "#ffffff"): string {
   return `<rect x="${x}" y="${y}" width="${w}" height="14" rx="3" fill="${bg}"/><text x="${x + w / 2}" y="${y + 10.2}" font-family="Arial,sans-serif" font-size="8.5" font-weight="700" fill="${fg}" text-anchor="middle">${text}</text>`;
 }
+
+export const CABLE_LIBRARY_ITEMS: CableLibraryItem[] = [
+  {
+    id: "cable-straight",
+    cableType: "straight",
+    name: "Copper Straight-Through",
+    shortName: "Straight",
+    dataUrl: svgDataUrl(
+      `<line x1="8" y1="32" x2="56" y2="32" stroke="#cbd5e1" stroke-width="5" stroke-linecap="round"/><circle cx="8" cy="32" r="4" fill="#38bdf8"/><circle cx="56" cy="32" r="4" fill="#38bdf8"/>`,
+    ),
+  },
+  {
+    id: "cable-crossover",
+    cableType: "crossover",
+    name: "Copper Cross-Over",
+    shortName: "Cross-Over",
+    dataUrl: svgDataUrl(
+      `<line x1="8" y1="32" x2="56" y2="32" stroke="#cbd5e1" stroke-width="4.5" stroke-dasharray="8 6" stroke-linecap="round"/><circle cx="8" cy="32" r="4" fill="#94a3b8"/><circle cx="56" cy="32" r="4" fill="#94a3b8"/>`,
+    ),
+  },
+  {
+    id: "cable-fiber",
+    cableType: "fiber",
+    name: "Fiber Optic",
+    shortName: "Fiber",
+    dataUrl: svgDataUrl(
+      `<line x1="8" y1="32" x2="56" y2="32" stroke="#fb923c" stroke-width="5.5" stroke-linecap="round"/><line x1="12" y1="32" x2="52" y2="32" stroke="#fef08a" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="32" r="4" fill="#ea580c"/><circle cx="56" cy="32" r="4" fill="#ea580c"/>`,
+    ),
+  },
+  {
+    id: "cable-serial",
+    cableType: "serial",
+    name: "Serial DCE / DTE",
+    shortName: "Serial",
+    dataUrl: svgDataUrl(
+      `<path d="M6 34h18l6-12 4 22 6-10h18" stroke="#f87171" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6" cy="34" r="3.5" fill="#dc2626"/><circle cx="58" cy="34" r="3.5" fill="#dc2626"/>`,
+    ),
+  },
+  {
+    id: "cable-console",
+    cableType: "console",
+    name: "Console (Rollover)",
+    shortName: "Console",
+    dataUrl: svgDataUrl(
+      `<path d="M8 32h48" stroke="#38bdf8" stroke-width="5" stroke-linecap="round"/><rect x="4" y="26" width="8" height="12" rx="1.5" fill="#0284c7" stroke="#bae6fd" stroke-width="1.5"/><rect x="52" y="26" width="8" height="12" rx="1.5" fill="#0284c7" stroke="#bae6fd" stroke-width="1.5"/>`,
+    ),
+  },
+  {
+    id: "cable-coaxial",
+    cableType: "coaxial",
+    name: "Coaxial",
+    shortName: "Coaxial",
+    dataUrl: svgDataUrl(
+      `<line x1="8" y1="32" x2="56" y2="32" stroke="#818cf8" stroke-width="6.5" stroke-linecap="round"/><circle cx="8" cy="32" r="4.5" fill="#4f46e5" stroke="#e0e7ff" stroke-width="1.4"/><circle cx="56" cy="32" r="4.5" fill="#4f46e5" stroke="#e0e7ff" stroke-width="1.4"/>`,
+    ),
+  },
+  {
+    id: "cable-wireless",
+    cableType: "wireless",
+    name: "Wireless (Wi-Fi)",
+    shortName: "Wireless",
+    dataUrl: svgDataUrl(
+      `<path d="M8 40Q32 10 56 40" stroke="#2dd4bf" stroke-width="4" stroke-dasharray="5 5" stroke-linecap="round"/><path d="M22 36a13 13 0 0 1 20 0M27 42a6 6 0 0 1 10 0" stroke="#5eead4" stroke-width="2.5" stroke-linecap="round"/><circle cx="32" cy="46" r="2.6" fill="#2dd4bf"/>`,
+    ),
+  },
+  {
+    id: "cable-vpn",
+    cableType: "vpn-tunnel",
+    name: "VPN / Tunnel",
+    shortName: "VPN Tunnel",
+    dataUrl: svgDataUrl(
+      `<line x1="8" y1="32" x2="56" y2="32" stroke="#c084fc" stroke-width="4.5" stroke-dasharray="10 5" stroke-linecap="round"/><rect x="25" y="26" width="14" height="12" rx="2.5" fill="#7c3aed" stroke="#e9d5ff" stroke-width="1.5"/><path d="M28.5 26v-3a3.5 3.5 0 0 1 7 0v3" stroke="#e9d5ff" stroke-width="1.8" stroke-linecap="round"/>`,
+    ),
+  },
+];
 
 export const BUILT_IN_OBJECTS: ObjectLibraryItem[] = [
   // ── Network ──────────────────────────────────────────────

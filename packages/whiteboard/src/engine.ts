@@ -10,6 +10,7 @@ export type CanvasTool =
   | "eraser"
   | "line"
   | "arrow"
+  | "cable"
   | "rect"
   | "round-rect"
   | "ellipse"
@@ -27,6 +28,132 @@ export interface CanvasPoint {
   y: number;
 }
 
+export type CableType =
+  | "straight"
+  | "crossover"
+  | "fiber"
+  | "serial"
+  | "console"
+  | "coaxial"
+  | "wireless"
+  | "vpn-tunnel";
+
+export interface CableDef {
+  id: CableType;
+  label: string;
+  shortLabel: string;
+  colorLight: string;
+  colorDark: string;
+  width: number;
+  dash: number[];
+  style: "solid" | "dashed" | "serial" | "wireless";
+  defaultSrcPort: string;
+  defaultDstPort: string;
+}
+
+export const CABLE_DEFS: CableDef[] = [
+  {
+    id: "straight",
+    label: "Copper Straight-Through",
+    shortLabel: "Straight",
+    colorLight: "#334155",
+    colorDark: "#e2e8f0",
+    width: 2.2,
+    dash: [],
+    style: "solid",
+    defaultSrcPort: "Gi0/0",
+    defaultDstPort: "Fa0/1",
+  },
+  {
+    id: "crossover",
+    label: "Copper Cross-Over",
+    shortLabel: "Cross-Over",
+    colorLight: "#475569",
+    colorDark: "#cbd5e1",
+    width: 2.2,
+    dash: [7, 5],
+    style: "dashed",
+    defaultSrcPort: "Gi0/0",
+    defaultDstPort: "Gi0/0",
+  },
+  {
+    id: "fiber",
+    label: "Fiber Optic",
+    shortLabel: "Fiber",
+    colorLight: "#ea580c",
+    colorDark: "#fb923c",
+    width: 2.8,
+    dash: [],
+    style: "solid",
+    defaultSrcPort: "Te0/1",
+    defaultDstPort: "Te0/1",
+  },
+  {
+    id: "serial",
+    label: "Serial DCE / DTE",
+    shortLabel: "Serial",
+    colorLight: "#dc2626",
+    colorDark: "#f87171",
+    width: 2.4,
+    dash: [],
+    style: "serial",
+    defaultSrcPort: "Se0/0/0",
+    defaultDstPort: "Se0/0/0",
+  },
+  {
+    id: "console",
+    label: "Console (Rollover)",
+    shortLabel: "Console",
+    colorLight: "#0284c7",
+    colorDark: "#38bdf8",
+    width: 2.1,
+    dash: [],
+    style: "solid",
+    defaultSrcPort: "Con0",
+    defaultDstPort: "RS-232",
+  },
+  {
+    id: "coaxial",
+    label: "Coaxial",
+    shortLabel: "Coaxial",
+    colorLight: "#4f46e5",
+    colorDark: "#818cf8",
+    width: 3,
+    dash: [],
+    style: "solid",
+    defaultSrcPort: "Coax0/0",
+    defaultDstPort: "Coax0/0",
+  },
+  {
+    id: "wireless",
+    label: "Wireless (Wi-Fi)",
+    shortLabel: "Wireless",
+    colorLight: "#0d9488",
+    colorDark: "#2dd4bf",
+    width: 2.2,
+    dash: [4, 5],
+    style: "wireless",
+    defaultSrcPort: "WLAN0",
+    defaultDstPort: "Wi-Fi",
+  },
+  {
+    id: "vpn-tunnel",
+    label: "VPN / Encrypted Tunnel",
+    shortLabel: "VPN Tunnel",
+    colorLight: "#7c3aed",
+    colorDark: "#c084fc",
+    width: 2.4,
+    dash: [10, 5],
+    style: "dashed",
+    defaultSrcPort: "Tun0",
+    defaultDstPort: "Tun0",
+  },
+];
+
+export function getCableDef(cableType: CableType | undefined): CableDef {
+  return CABLE_DEFS.find((d) => d.id === cableType) ?? CABLE_DEFS[0]!;
+}
+
 export interface CanvasElement {
   id: string;
   name?: string;
@@ -35,6 +162,7 @@ export interface CanvasElement {
     | "marker"
     | "line"
     | "arrow"
+    | "cable"
     | "rect"
     | "round-rect"
     | "ellipse"
@@ -64,6 +192,14 @@ export interface CanvasElement {
   sharp?: boolean;
   text?: string;
   imageDataUrl?: string;
+  /** When true, displays `name` directly beneath the device image on the canvas. */
+  showLabel?: boolean;
+  /** Cable / wireless link metadata (when type === "cable"). */
+  cableType?: CableType;
+  srcInterface?: string;
+  dstInterface?: string;
+  srcDeviceId?: string;
+  dstDeviceId?: string;
 }
 
 export interface CanvasScene {
@@ -134,6 +270,7 @@ export function defaultLayerLabel(type: CanvasElement["type"], index: number): s
     marker: "Marker",
     line: "Line",
     arrow: "Arrow",
+    cable: "Cable",
     rect: "Rectangle",
     "round-rect": "Rounded rect",
     ellipse: "Ellipse",
@@ -143,6 +280,100 @@ export function defaultLayerLabel(type: CanvasElement["type"], index: number): s
     image: "Image layer",
   };
   return `${labels[type]} ${index}`;
+}
+
+/**
+ * Generates the next serial-numbered label for a placed device, e.g. "Router 1", "Router 2".
+ */
+export function nextDeviceLabel(elements: CanvasElement[], baseName: string): string {
+  const clean = baseName.trim() || "Device";
+  const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(`^${escaped}\\s+(\\d+)$`, "i");
+  let maxNum = 0;
+  let exactMatch = false;
+  for (const el of elements) {
+    if (!el.name) continue;
+    const trimmed = el.name.trim();
+    if (trimmed.toLowerCase() === clean.toLowerCase()) {
+      exactMatch = true;
+      continue;
+    }
+    const m = re.exec(trimmed);
+    if (m) {
+      const n = Number(m[1]);
+      if (Number.isFinite(n) && n > maxNum) maxNum = n;
+    }
+  }
+  if (maxNum === 0 && !exactMatch) return `${clean} 1`;
+  return `${clean} ${Math.max(1, maxNum) + 1}`;
+}
+
+function portPrefixFor(deviceName: string | undefined, cableType: CableType, isDst: boolean): { prefix: string; startIndex: number } {
+  if (cableType === "wireless") return isDst ? { prefix: "Wi-Fi ", startIndex: 1 } : { prefix: "WLAN", startIndex: 0 };
+  if (cableType === "console") return isDst ? { prefix: "RS-232/", startIndex: 0 } : { prefix: "Con", startIndex: 0 };
+  if (cableType === "serial") return { prefix: "Se0/0/", startIndex: 0 };
+  if (cableType === "fiber") return { prefix: "Te0/", startIndex: 1 };
+  if (cableType === "coaxial") return { prefix: "Coax0/", startIndex: 0 };
+  if (cableType === "vpn-tunnel") return { prefix: "Tun", startIndex: 0 };
+  const lower = (deviceName ?? "").toLowerCase();
+  if (/switch|wlc|load\s*bal/.test(lower)) return { prefix: "Fa0/", startIndex: 1 };
+  if (/pc|laptop|server|phone|printer|mobile|database/.test(lower)) return { prefix: "Eth", startIndex: 0 };
+  return { prefix: "Gi0/", startIndex: 0 };
+}
+
+/**
+ * Picks the next unused interface name for a device endpoint on a cable.
+ */
+export function nextInterfaceLabel(
+  elements: CanvasElement[],
+  deviceId: string | undefined,
+  deviceName: string | undefined,
+  cableType: CableType,
+  isDst = false,
+): string {
+  const { prefix, startIndex } = portPrefixFor(deviceName, cableType, isDst);
+  const used = new Set<string>();
+  if (deviceId) {
+    for (const el of elements) {
+      if (el.type !== "cable") continue;
+      if (el.srcDeviceId === deviceId && el.srcInterface) used.add(el.srcInterface.toLowerCase());
+      if (el.dstDeviceId === deviceId && el.dstInterface) used.add(el.dstInterface.toLowerCase());
+    }
+  }
+  for (let i = startIndex; i < startIndex + 64; i += 1) {
+    const candidate = `${prefix}${i}`;
+    if (!used.has(candidate.toLowerCase())) return candidate;
+  }
+  return `${prefix}${startIndex}`;
+}
+
+/**
+ * Keeps cable endpoints glued to the centers of any connected devices after moves/nudges.
+ */
+export function syncConnectedCables(elements: CanvasElement[]): CanvasElement[] {
+  const byId = new Map<string, CanvasElement>();
+  for (const el of elements) byId.set(el.id, el);
+  let changed = false;
+  const next = elements.map((el) => {
+    if (el.type !== "cable" || (!el.srcDeviceId && !el.dstDeviceId)) return el;
+    const src = el.srcDeviceId ? byId.get(el.srcDeviceId) : undefined;
+    const dst = el.dstDeviceId ? byId.get(el.dstDeviceId) : undefined;
+    const x1 = src ? getElementCenter(src).x : el.x;
+    const y1 = src ? getElementCenter(src).y : el.y;
+    const x2 = dst ? getElementCenter(dst).x : el.x + el.width;
+    const y2 = dst ? getElementCenter(dst).y : el.y + el.height;
+    if (
+      Math.abs(x1 - el.x) < 0.01 &&
+      Math.abs(y1 - el.y) < 0.01 &&
+      Math.abs(x2 - x1 - el.width) < 0.01 &&
+      Math.abs(y2 - y1 - el.height) < 0.01
+    ) {
+      return el;
+    }
+    changed = true;
+    return { ...el, x: x1, y: y1, width: x2 - x1, height: y2 - y1 };
+  });
+  return changed ? next : elements;
 }
 
 export function getElementBounds(el: CanvasElement): Bounds {
@@ -165,7 +396,7 @@ export function getElementBounds(el: CanvasElement): Bounds {
     };
   }
 
-  if (el.type === "line" || el.type === "arrow") {
+  if (el.type === "line" || el.type === "arrow" || el.type === "cable") {
     const x1 = el.x;
     const y1 = el.y;
     const x2 = el.x + el.width;
@@ -270,7 +501,7 @@ export function hitTestResizeHandle(
   pt: CanvasPoint,
   zoom: number,
 ): ResizeHandle | null {
-  if (el.type === "pen" || el.type === "marker" || el.type === "line" || el.type === "arrow") {
+  if (el.type === "pen" || el.type === "marker" || el.type === "line" || el.type === "arrow" || el.type === "cable") {
     return null;
   }
   const b = getElementBounds(el);
@@ -378,7 +609,7 @@ export function hitTestElement(el: CanvasElement, pt: CanvasPoint, tolerance = 8
     return false;
   }
 
-  if (el.type === "line" || el.type === "arrow") {
+  if (el.type === "line" || el.type === "arrow" || el.type === "cable") {
     const tol = Math.max(tolerance, el.strokeWidth);
     if (el.type === "arrow" && el.controlOffset) {
       const x1 = el.x;
@@ -531,6 +762,52 @@ export function exportSceneToSvg(
           .map((p, idx) => `${idx === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
           .join(" ");
         inner = `<path d="${d}" fill="none" stroke="${escapeXml(el.stroke)}" stroke-width="${el.strokeWidth}" stroke-linecap="round" stroke-linejoin="round" opacity="${el.opacity}" />`;
+      } else if (el.type === "cable") {
+        const def = getCableDef(el.cableType);
+        const x2 = el.x + el.width;
+        const y2 = el.y + el.height;
+        const isDarkBg = !backgroundColor || (backgroundColor !== "transparent" && isDarkHexColor(backgroundColor));
+        const cableColor = el.stroke && el.stroke !== "transparent" ? el.stroke : isDarkBg ? def.colorDark : def.colorLight;
+        const dashAttr = def.dash.length > 0 ? ` stroke-dasharray="${def.dash.join(" ")}"` : "";
+        if (def.style === "serial") {
+          const mx = (el.x + x2) / 2;
+          const my = (el.y + y2) / 2;
+          const angle = Math.atan2(y2 - el.y, x2 - el.x);
+          const ux = Math.cos(angle);
+          const uy = Math.sin(angle);
+          const px = -uy;
+          const py = ux;
+          const d = `M ${el.x.toFixed(1)} ${el.y.toFixed(1)} L ${(mx - ux * 10).toFixed(1)} ${(my - uy * 10).toFixed(1)} L ${(mx + px * 7).toFixed(1)} ${(my + py * 7).toFixed(1)} L ${(mx - px * 7).toFixed(1)} ${(my - py * 7).toFixed(1)} L ${(mx + ux * 10).toFixed(1)} ${(my + uy * 10).toFixed(1)} L ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+          inner = `<path d="${d}" fill="none" stroke="${escapeXml(cableColor)}" stroke-width="${el.strokeWidth || def.width}" stroke-linecap="round" stroke-linejoin="round" opacity="${el.opacity}" />`;
+        } else if (def.style === "wireless") {
+          const mx = (el.x + x2) / 2;
+          const my = (el.y + y2) / 2;
+          const dist = Math.hypot(x2 - el.x, y2 - el.y);
+          const angle = Math.atan2(y2 - el.y, x2 - el.x);
+          const bend = Math.min(28, dist * 0.16);
+          const cx = mx - Math.sin(angle) * bend;
+          const cy = my + Math.cos(angle) * bend;
+          inner = `<path d="M ${el.x.toFixed(1)} ${el.y.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}" fill="none" stroke="${escapeXml(cableColor)}" stroke-width="${el.strokeWidth || def.width}" stroke-linecap="round" stroke-dasharray="4 5" opacity="${el.opacity}" />`;
+        } else {
+          inner = `<line x1="${el.x.toFixed(1)}" y1="${el.y.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${escapeXml(cableColor)}" stroke-width="${el.strokeWidth || def.width}" stroke-linecap="round"${dashAttr} opacity="${el.opacity}" />`;
+        }
+        const len = Math.hypot(x2 - el.x, y2 - el.y);
+        if (len > 40) {
+          const ux = (x2 - el.x) / len;
+          const uy = (y2 - el.y) / len;
+          const off = Math.min(34, len * 0.24);
+          const textFill = isDarkBg ? "#e2e8f0" : "#0f172a";
+          if (el.srcInterface) {
+            const lx = el.x + ux * off;
+            const ly = el.y + uy * off - 8;
+            inner += `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" font-size="10" font-family="monospace" font-weight="600" text-anchor="middle" fill="${textFill}">${escapeXml(el.srcInterface)}</text>`;
+          }
+          if (el.dstInterface) {
+            const lx = x2 - ux * off;
+            const ly = y2 - uy * off - 8;
+            inner += `<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" font-size="10" font-family="monospace" font-weight="600" text-anchor="middle" fill="${textFill}">${escapeXml(el.dstInterface)}</text>`;
+          }
+        }
       } else if (el.type === "line" || el.type === "arrow") {
         const x2 = el.x + el.width;
         const y2 = el.y + el.height;
@@ -583,6 +860,11 @@ export function exportSceneToSvg(
       } else if (el.type === "image" && el.imageDataUrl) {
         const b = getElementBounds(el);
         inner = `<image href="${escapeXml(el.imageDataUrl)}" x="${b.x}" y="${b.y}" width="${b.width}" height="${b.height}" opacity="${el.opacity}" />`;
+        if (el.showLabel && el.name) {
+          const isDarkBg = !backgroundColor || (backgroundColor !== "transparent" && isDarkHexColor(backgroundColor));
+          const labelFill = isDarkBg ? "#e2e8f0" : "#0f172a";
+          inner += `<text x="${(b.x + b.width / 2).toFixed(1)}" y="${(b.y + b.height + 14).toFixed(1)}" font-size="11" font-family="sans-serif" font-weight="600" text-anchor="middle" fill="${labelFill}">${escapeXml(el.name)}</text>`;
+        }
       }
       if (!inner) return "";
       if (el.rotation || el.flipX || el.flipY) {

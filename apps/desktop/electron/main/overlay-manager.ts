@@ -10,12 +10,13 @@ import {
   type OverlayToolState,
   type ToolbarDockState,
   type ToolbarPopover,
+  type ToolbarPopoverSize,
 } from "@project-canvas/shared-types";
 import { createOverlayAdapter, type OverlayAdapter } from "../platform/overlay-adapter";
 
 const TOOLBAR_THICKNESS = 44;
-const TOOLBAR_LENGTH_SINGLE = 338;
-const TOOLBAR_LENGTH_MULTI = 370;
+const TOOLBAR_LENGTH_SINGLE = 366;
+const TOOLBAR_LENGTH_MULTI = 398;
 const TOOLBAR_EDGE_MARGIN = 14;
 
 export interface WindowTarget {
@@ -452,7 +453,7 @@ export class OverlayManager {
     return this.state;
   }
 
-  setToolbarPopover(popover: ToolbarPopover): void {
+  setToolbarPopover(popover: ToolbarPopover, size?: ToolbarPopoverSize): void {
     const win = this.toolbarWindow;
     if (!win || win.isDestroyed()) return;
 
@@ -466,17 +467,19 @@ export class OverlayManager {
 
     const display = screen.getDisplayMatching(base);
     const displayCount = Math.max(2, screen.getAllDisplays().length);
-    const extraHeight =
+    // Conservative fallbacks are used until the renderer reports the actual
+    // measured popover size, so content is never clipped at the window edge.
+    const fallbackHeight =
       popover === "color"
-        ? 118
+        ? 128
         : popover === "draw"
-          ? 92
+          ? 116
           : popover === "shapes"
-            ? 106
+            ? 114
             : popover === "actions"
-              ? 124
-              : Math.min(220, displayCount * 34 + 18);
-    const extraWidth =
+              ? 140
+              : Math.min(220, displayCount * 34 + 24);
+    const fallbackWidth =
       popover === "color"
         ? 144
         : popover === "draw"
@@ -486,17 +489,48 @@ export class OverlayManager {
             : popover === "actions"
               ? 160
               : 186;
+    const popoverHeight =
+      size && size.height > 0 ? Math.ceil(size.height) : fallbackHeight;
+    const popoverWidth = size && size.width > 0 ? Math.ceil(size.width) : fallbackWidth;
 
     const next: Electron.Rectangle = { ...base };
     if (this.toolbarDock.orientation === "horizontal") {
-      next.height = base.height + extraHeight;
+      next.height = base.height + popoverHeight;
       if (this.toolbarDock.edge === "bottom") {
-        next.y = Math.max(display.workArea.y + 4, base.y - extraHeight);
+        next.y = Math.max(display.workArea.y + 4, base.y - popoverHeight);
+      }
+      const requiredWidth = popoverWidth + 4;
+      if (requiredWidth > base.width) {
+        next.width = requiredWidth;
+        const centerX = base.x + base.width / 2;
+        next.x = Math.round(
+          Math.max(
+            display.workArea.x + 4,
+            Math.min(
+              centerX - requiredWidth / 2,
+              display.workArea.x + display.workArea.width - requiredWidth - 4,
+            ),
+          ),
+        );
       }
     } else {
-      next.width = base.width + extraWidth;
+      next.width = base.width + popoverWidth;
       if (this.toolbarDock.edge === "right") {
-        next.x = Math.max(display.workArea.x + 4, base.x - extraWidth);
+        next.x = Math.max(display.workArea.x + 4, base.x - popoverWidth);
+      }
+      const requiredHeight = popoverHeight + 4;
+      if (requiredHeight > base.height) {
+        next.height = requiredHeight;
+        const centerY = base.y + base.height / 2;
+        next.y = Math.round(
+          Math.max(
+            display.workArea.y + 4,
+            Math.min(
+              centerY - requiredHeight / 2,
+              display.workArea.y + display.workArea.height - requiredHeight - 4,
+            ),
+          ),
+        );
       }
     }
 

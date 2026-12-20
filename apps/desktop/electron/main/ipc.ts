@@ -23,6 +23,7 @@ import {
   SaveProjectRequestSchema,
   ThemeModeSchema,
   ToolbarPopoverSchema,
+  ToolbarPopoverSizeSchema,
   type AppInfo,
   type CaptureSourceInfo,
   type DisplayInfo,
@@ -123,9 +124,15 @@ export function registerIpcHandlers(
     return overlayManager.getToolbarDock();
   });
 
-  ipcMain.handle(IPC_CHANNELS.overlaySetToolbarPopover, (_event, popover: unknown) => {
-    overlayManager.setToolbarPopover(ToolbarPopoverSchema.parse(popover));
-  });
+  ipcMain.handle(
+    IPC_CHANNELS.overlaySetToolbarPopover,
+    (_event, popover: unknown, size: unknown) => {
+      overlayManager.setToolbarPopover(
+        ToolbarPopoverSchema.parse(popover),
+        size === undefined ? undefined : ToolbarPopoverSizeSchema.parse(size),
+      );
+    },
+  );
 
   ipcMain.handle(IPC_CHANNELS.overlayOpenWhiteboard, () => {
     overlayManager.deactivate();

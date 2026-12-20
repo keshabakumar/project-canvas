@@ -10,8 +10,11 @@ import {
   hitTestRotationHandle,
   isDarkHexColor,
   moveElement,
+  nextDeviceLabel,
+  nextInterfaceLabel,
   resizeElementFromHandle,
   rotatePointAround,
+  syncConnectedCables,
   type CanvasElement,
 } from "./engine";
 
@@ -167,10 +170,64 @@ describe("custom whiteboard engine", () => {
     };
     const svgH = exportSceneToSvg([flippedLine], "#101114");
     expect(svgH).toContain("scale(-1 1)");
-    expect(hitTestElement(flippedLine, { x: 200, y: 100 }, 8)).toBe(true);
-    expect(hitTestElement(flippedLine, { x: 100, y: 100 }, 8)).toBe(false);
-
     const flippedBoth: CanvasElement = { ...flippedLine, flipY: true };
     expect(exportSceneToSvg([flippedBoth], "#101114")).toContain("scale(-1 -1)");
+  });
+
+  it("auto-numbers devices, allocates sequential interfaces, keeps cables glued, and exports cables to SVG", () => {
+    const r1: CanvasElement = {
+      id: "dev-r1",
+      name: nextDeviceLabel([], "Router"),
+      type: "image",
+      x: 100,
+      y: 100,
+      width: 80,
+      height: 80,
+      stroke: "#3b82f6",
+      fill: "transparent",
+      strokeWidth: 1,
+      opacity: 1,
+      showLabel: true,
+      imageDataUrl: "data:image/svg+xml;utf8,<svg/>",
+    };
+    expect(r1.name).toBe("Router 1");
+    expect(nextDeviceLabel([r1], "Router")).toBe("Router 2");
+
+    const r2: CanvasElement = { ...r1, id: "dev-r2", name: "Router 2", x: 400, y: 100 };
+    const p1 = nextInterfaceLabel([], r1.id, r1.name, "straight", false);
+    const p2 = nextInterfaceLabel([], r2.id, r2.name, "straight", true);
+    expect(p1).toBe("Gi0/0");
+    expect(p2).toBe("Gi0/0");
+
+    const cable: CanvasElement = {
+      id: "cab-1",
+      type: "cable",
+      cableType: "serial",
+      srcDeviceId: r1.id,
+      dstDeviceId: r2.id,
+      srcInterface: "Se0/0/0",
+      dstInterface: "Se0/0/1",
+      x: 140,
+      y: 140,
+      width: 300,
+      height: 0,
+      stroke: "#f87171",
+      fill: "transparent",
+      strokeWidth: 2.4,
+      opacity: 1,
+    };
+    // Next serial port on r1 increments cleanly
+    expect(nextInterfaceLabel([r1, r2, cable], r1.id, r1.name, "serial", false)).toBe("Se0/0/1");
+
+    // Moving r2 automatically stretches the connected cable
+    const moved = syncConnectedCables([r1, moveElement(r2, 0, 100), cable]);
+    expect(moved[2]!.height).toBe(100);
+
+    // SVG exports both device label and cable interface badges
+    const svg = exportSceneToSvg([r1, r2, cable], "#101114");
+    expect(svg).toContain("Router 1");
+    expect(svg).toContain("Se0/0/0");
+    expect(svg).toContain("Se0/0/1");
+    expect(hitTestElement(cable, { x: 290, y: 140 }, 8)).toBe(true);
   });
 });

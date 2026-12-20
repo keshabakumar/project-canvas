@@ -8,6 +8,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import {
+  getCableDef,
   getElementBounds,
   getElementCenter,
   type CanvasElement,
@@ -176,12 +177,54 @@ function renderSlideToCanvas(
       el.text.split("\n").forEach((line, idx) => {
         ctx.fillText(line, el.x, el.y + idx * 24);
       });
+    } else if (el.type === "cable") {
+      const def = getCableDef(el.cableType);
+      const x2 = el.x + el.width;
+      const y2 = el.y + el.height;
+      ctx.strokeStyle = el.stroke && el.stroke !== "transparent" ? el.stroke : def.colorDark;
+      ctx.lineWidth = el.strokeWidth || def.width;
+      ctx.setLineDash(def.dash);
+      ctx.beginPath();
+      if (def.style === "serial") {
+        ctx.setLineDash([]);
+        const mx = (el.x + x2) / 2;
+        const my = (el.y + y2) / 2;
+        const angle = Math.atan2(y2 - el.y, x2 - el.x);
+        const ux = Math.cos(angle);
+        const uy = Math.sin(angle);
+        ctx.moveTo(el.x, el.y);
+        ctx.lineTo(mx - ux * 11, my - uy * 11);
+        ctx.lineTo(mx - uy * 8, my + ux * 8);
+        ctx.lineTo(mx + uy * 8, my - ux * 8);
+        ctx.lineTo(mx + ux * 11, my + uy * 11);
+        ctx.lineTo(x2, y2);
+      } else if (def.style === "wireless") {
+        const mx = (el.x + x2) / 2;
+        const my = (el.y + y2) / 2;
+        const dist = Math.hypot(x2 - el.x, y2 - el.y);
+        const angle = Math.atan2(y2 - el.y, x2 - el.x);
+        const bend = Math.min(28, dist * 0.16);
+        ctx.moveTo(el.x, el.y);
+        ctx.quadraticCurveTo(mx - Math.sin(angle) * bend, my + Math.cos(angle) * bend, x2, y2);
+      } else {
+        ctx.moveTo(el.x, el.y);
+        ctx.lineTo(x2, y2);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
     } else if (el.type === "image" && el.imageDataUrl) {
       const b = getElementBounds(el);
       const img = new Image();
       img.src = el.imageDataUrl;
       if (img.complete && img.naturalWidth > 0) {
         ctx.drawImage(img, b.x, b.y, b.width, b.height);
+      }
+      if (el.showLabel && el.name) {
+        ctx.fillStyle = "#f1f5f9";
+        ctx.font = "600 11px Inter, -apple-system, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "top";
+        ctx.fillText(el.name, b.x + b.width / 2, b.y + b.height + 4);
       }
     }
 

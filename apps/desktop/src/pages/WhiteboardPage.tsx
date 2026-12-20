@@ -82,6 +82,7 @@ export function WhiteboardPage(): React.ReactElement {
       <div className="relative min-h-0 flex-1">
         <WhiteboardCanvas
           pageKey={`${project.manifest.id}:${activePage.id}`}
+          pageLabel={activePage.name}
           theme={theme}
           initialData={activePage.scene as WhiteboardSceneData}
           onSceneChange={handleSceneChange}

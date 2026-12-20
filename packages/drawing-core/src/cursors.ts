@@ -112,6 +112,19 @@ export function getToolCursor(tool: string, color?: string): string {
         "crosshair",
       );
 
+    case "cable":
+      return svgCursor(
+        `<path d="M9 3v12M3 9h12" stroke="#0f172a" stroke-width="3" stroke-linecap="round"/>
+         <path d="M9 3v12M3 9h12" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round"/>
+         <path d="M12 20c3-5 6-2 9-7" stroke="#0f172a" stroke-width="3" stroke-linecap="round"/>
+         <path d="M12 20c3-5 6-2 9-7" stroke="#38bdf8" stroke-width="1.6" stroke-linecap="round"/>
+         <circle cx="12" cy="20" r="1.8" fill="#ffffff" stroke="#0f172a" stroke-width="1"/>
+         <circle cx="21" cy="13" r="1.8" fill="#ffffff" stroke="#0f172a" stroke-width="1"/>`,
+        9,
+        9,
+        "crosshair",
+      );
+
     case "rect":
     case "round-rect":
       return svgCursor(

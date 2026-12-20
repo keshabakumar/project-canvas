@@ -45,22 +45,22 @@ const DRAW_TOOLS: Array<{
   label: string;
   icon: React.ComponentType<{ size?: number; strokeWidth?: number }>;
 }> = [
-  { id: "pen", label: "Pen", icon: PenTool },
-  { id: "highlighter", label: "Highlighter", icon: Highlighter },
-  { id: "line", label: "Line", icon: Minus },
-  { id: "arrow", label: "Arrow", icon: MoveUpRight },
-  { id: "text", label: "Text", icon: Type },
-  { id: "sticky", label: "Sticky Note", icon: StickyNote },
-];
+    { id: "pen", label: "Pen", icon: PenTool },
+    { id: "highlighter", label: "Highlighter", icon: Highlighter },
+    { id: "line", label: "Line", icon: Minus },
+    { id: "arrow", label: "Arrow", icon: MoveUpRight },
+    { id: "text", label: "Text", icon: Type },
+    { id: "sticky", label: "Sticky Note", icon: StickyNote },
+  ];
 
 const SHAPE_TOOLS: Array<{
   id: AnnotationTool;
   label: string;
   icon: React.ComponentType<{ size?: number; strokeWidth?: number }>;
 }> = [
-  { id: "rect", label: "Rectangle", icon: Square },
-  { id: "ellipse", label: "Circle", icon: Circle },
-];
+    { id: "rect", label: "Rectangle", icon: Square },
+    { id: "ellipse", label: "Circle", icon: Circle },
+  ];
 
 const NO_DRAG: React.CSSProperties = {
   WebkitAppRegion: "no-drag",
@@ -94,15 +94,15 @@ function QuickToolbarApp(): React.ReactElement {
     void window.desktopAPI.system
       .getDisplays()
       .then((list) => setDisplays(list))
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   useEffect(() => {
     if (!window.desktopAPI) return;
-    void window.desktopAPI.overlay.getState().then(setOverlayState).catch(() => {});
-    void window.desktopAPI.overlay.getToolState().then(setToolState).catch(() => {});
-    void window.desktopAPI.overlay.getToolbarDock().then(setDock).catch(() => {});
-    void window.desktopAPI.overlay.getActiveDisplayId().then(setActiveDisplayId).catch(() => {});
+    void window.desktopAPI.overlay.getState().then(setOverlayState).catch(() => { });
+    void window.desktopAPI.overlay.getToolState().then(setToolState).catch(() => { });
+    void window.desktopAPI.overlay.getToolbarDock().then(setDock).catch(() => { });
+    void window.desktopAPI.overlay.getActiveDisplayId().then(setActiveDisplayId).catch(() => { });
     refreshDisplays();
 
     const unsubState = window.desktopAPI.overlay.onStateChanged((next) => {
@@ -202,9 +202,8 @@ function QuickToolbarApp(): React.ReactElement {
     >
       {/* Categorized ultra-compact floating Annotation Pill */}
       <div
-        className={`flex shrink-0 items-center gap-0.5 rounded-xl border p-1 ${
-          isVertical ? "flex-col" : "flex-row"
-        }`}
+        className={`flex shrink-0 items-center gap-0.5 rounded-xl border p-1 ${isVertical ? "flex-col" : "flex-row"
+          }`}
         style={{
           backgroundColor: "rgba(20, 22, 26, 0.96)",
           borderColor: "rgba(255, 255, 255, 0.16)",
@@ -214,9 +213,8 @@ function QuickToolbarApp(): React.ReactElement {
         {/* Drag handle across single or multiple displays */}
         <div
           title="Drag bar (left/right = vertical, top/bottom = horizontal)"
-          className={`flex cursor-grab items-center justify-center ${
-            isVertical ? "h-4 w-[26px]" : "h-[26px] w-4"
-          }`}
+          className={`flex cursor-grab items-center justify-center ${isVertical ? "h-4 w-[26px]" : "h-[26px] w-4"
+            }`}
           style={{
             color: "#7c8594",
             WebkitAppRegion: "drag",
@@ -371,6 +369,21 @@ function QuickToolbarApp(): React.ReactElement {
           style={{ ...NO_DRAG, cursor: "pointer", color: "#d1d5db" }}
         >
           <RotateCcw size={13} strokeWidth={1.6} />
+        </button>
+
+        {/* 1-click Redo */}
+        <button
+          type="button"
+          title="Redo"
+          aria-label="Redo"
+          onClick={() => {
+            if (popover !== "none") setOpenPopover("none");
+            void window.desktopAPI?.overlay.sendAction("redo");
+          }}
+          className={btnClass}
+          style={{ ...NO_DRAG, cursor: "pointer", color: "#d1d5db" }}
+        >
+          <RotateCw size={13} strokeWidth={1.6} />
         </button>
 
         {/* Category 5: More actions (Redo, Clear, Freeze, Screenshot) */}
@@ -577,9 +590,8 @@ function QuickToolbarApp(): React.ReactElement {
         <div
           role="dialog"
           aria-label="Color menu"
-          className={`flex shrink-0 flex-col gap-2 rounded-xl border p-2 ${
-            isVertical ? "w-[136px]" : ""
-          }`}
+          className={`flex shrink-0 flex-col gap-2 rounded-xl border p-2 ${isVertical ? "w-[136px]" : ""
+            }`}
           style={popoverSurface}
         >
           <div className={isVertical ? "grid grid-cols-4 gap-1.5" : "flex items-center gap-1.5"}>

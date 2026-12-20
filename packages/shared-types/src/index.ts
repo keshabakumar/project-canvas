@@ -235,6 +235,12 @@ export const ToolbarPopoverSchema = z.enum([
 ]);
 export type ToolbarPopover = z.infer<typeof ToolbarPopoverSchema>;
 
+export const ToolbarPopoverSizeSchema = z.object({
+  width: z.number().finite().min(0).max(640),
+  height: z.number().finite().min(0).max(640),
+});
+export type ToolbarPopoverSize = z.infer<typeof ToolbarPopoverSizeSchema>;
+
 export function resolveToolbarDockState(
   bounds: { x: number; y: number; width: number; height: number },
   workArea: { x: number; y: number; width: number; height: number },
@@ -374,7 +380,7 @@ export interface DesktopAPI {
     setDisplay(displayId: number): Promise<OverlayState>;
     getActiveDisplayId(): Promise<number | null>;
     getToolbarDock(): Promise<ToolbarDockState>;
-    setToolbarPopover(popover: ToolbarPopover): Promise<void>;
+    setToolbarPopover(popover: ToolbarPopover, size?: ToolbarPopoverSize): Promise<void>;
     openWhiteboard(): Promise<void>;
     onNavigateWhiteboard(callback: () => void): () => void;
     clear(): Promise<void>;

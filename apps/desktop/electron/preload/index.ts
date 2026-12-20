@@ -17,7 +17,8 @@ const desktopAPI: DesktopAPI = {
     setDisplay: (displayId) => ipcRenderer.invoke(IPC_CHANNELS.overlaySetDisplay, displayId),
     getActiveDisplayId: () => ipcRenderer.invoke(IPC_CHANNELS.overlayGetActiveDisplayId),
     getToolbarDock: () => ipcRenderer.invoke(IPC_CHANNELS.overlayGetToolbarDock),
-    setToolbarPopover: (popover) => ipcRenderer.invoke(IPC_CHANNELS.overlaySetToolbarPopover, popover),
+    setToolbarPopover: (popover, size) =>
+      ipcRenderer.invoke(IPC_CHANNELS.overlaySetToolbarPopover, popover, size),
     openWhiteboard: () => ipcRenderer.invoke(IPC_CHANNELS.overlayOpenWhiteboard),
     onNavigateWhiteboard: (callback) => {
       const handler = () => {
